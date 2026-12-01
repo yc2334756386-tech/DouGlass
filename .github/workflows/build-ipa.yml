@@ -30,7 +30,7 @@ jobs:
           cd build/douglass
           shasum -a 256 -c SHA256.txt
           unzip -t DouGlass-0.21.24-unsigned.ipa
-          lipo -verify_arch arm64 Payload/DouGlass.app/DouGlass
+          lipo Payload/DouGlass.app/DouGlass -verify_arch arm64
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Payload/DouGlass.app/Info.plist)" = 0.21.24
       - uses: actions/upload-artifact@v4
         with:
