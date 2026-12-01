@@ -1,0 +1,42 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main, codex/first-release]
+    paths:
+      - cpp-client/**
+      - resources/**
+      - LICENSE
+      - .github/workflows/build-ipa.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build arm64 IPA
+        shell: bash
+        run: |
+          export DOUGLASS_BUILD_NUMBER="$((152 + GITHUB_RUN_NUMBER))"
+          bash cpp-client/scripts/build-ipa.sh
+      - name: Check the package
+        shell: bash
+        run: |
+          cd build/douglass
+          shasum -a 256 -c SHA256.txt
+          unzip -t DouGlass-0.21.24-unsigned.ipa
+          lipo -verify_arch arm64 Payload/DouGlass.app/DouGlass
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Payload/DouGlass.app/Info.plist)" = 0.21.24
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DouGlass-0.21.24-unsigned-IPA
+          path: |
+            build/douglass/DouGlass-0.21.24-unsigned.ipa
+            build/douglass/SHA256.txt
+          if-no-files-found: error
+          retention-days: 14
