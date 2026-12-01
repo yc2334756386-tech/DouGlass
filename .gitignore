@@ -1,0 +1,6 @@
+/build/
+*.ipa
+*.log
+*.ips
+.DS_Store
+
