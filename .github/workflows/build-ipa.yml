@@ -29,14 +29,14 @@ jobs:
         run: |
           cd build/douglass
           shasum -a 256 -c SHA256.txt
-          unzip -t DouGlass-0.21.26-unsigned.ipa
+          unzip -t DouGlass-0.21.27-unsigned.ipa
           lipo Payload/DouGlass.app/DouGlass -verify_arch arm64
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Payload/DouGlass.app/Info.plist)" = 0.21.26
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Payload/DouGlass.app/Info.plist)" = 0.21.27
       - uses: actions/upload-artifact@v4
         with:
-          name: DouGlass-0.21.26-unsigned-IPA
+          name: DouGlass-0.21.27-unsigned-IPA
           path: |
-            build/douglass/DouGlass-0.21.26-unsigned.ipa
+            build/douglass/DouGlass-0.21.27-unsigned.ipa
             build/douglass/SHA256.txt
           if-no-files-found: error
           retention-days: 14

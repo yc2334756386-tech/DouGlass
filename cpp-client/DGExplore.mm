@@ -301,7 +301,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
     return button;
 }
 @interface DGSearchHeader : UIView
-@property(nonatomic,strong,readonly) UISearchTextField *field;
+@property(nonatomic,strong,readonly) UITextField *field;
 @property(nonatomic,strong,readonly) UIButton *back, *submit, *sort;
 @property(nonatomic,copy) void (^pickTab)(DGSearchTab);
 @property(nonatomic,copy) void (^pickSuggestion)(NSString *);
@@ -331,8 +331,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
         _bar.backgroundColor=DGCardBackground();
         _bar.layer.cornerRadius=9;
         [self addSubview:_bar];
-        _field=[UISearchTextField new];
-        _field.leftViewMode=UITextFieldViewModeNever;
+        _field=[UITextField new];
         _field.clearButtonMode=UITextFieldViewModeAlways;
         _field.backgroundColor=UIColor.clearColor;
         _field.borderStyle=UITextBorderStyleNone;
@@ -590,7 +589,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     UITableView *_table;UIView *_header;UIButton *_footer;UILabel *_empty;
     UIActivityIndicatorView *_pageSpinner;
     DGImage *_avatar;UILabel *_name,*_signature,*_stats,*_context;UISegmentedControl *_tabs;UIButton *_followingButton,*_play,*_collectMusic;BOOL _musicCollectBusy,_refreshingMusicID;
-    UIVisualEffectView *_musicControls;UISearchTextField *_search;UIRefreshControl *_refresh;
+    UIVisualEffectView *_musicControls;UITextField *_search;UIRefreshControl *_refresh;
     UIButton *_webSearch,*_followUser,*_blockUser;UIViewController *_searchPage;
     DGSearchHeader *_searchHeader;
     DGSearchCreatorCard *_creatorCard;

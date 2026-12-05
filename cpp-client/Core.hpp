@@ -28,9 +28,14 @@ struct Work {
 };
 Work workSummary(Work work);
 std::size_t workStorageBytes(const Work &work) noexcept;
+struct CommentMention {
+    std::size_t start=0,end=0;
+    std::string sec,uid;
+};
 struct Comment {
     std::string id, text, author, avatar, location;
-    std::string authorID, authorUID, sticker, replyToID, replyToAuthor;
+    std::string authorID, authorUID, sticker, replyToID, replyToAuthor,replyToAuthorID,replyToAuthorUID;
+    std::vector<CommentMention> mentions;
     std::vector<std::pair<std::string,std::string>> emoticons;
     std::vector<std::pair<std::string,std::string>> replyPreviewAuthors;
     std::vector<std::string> images,imageMotions;

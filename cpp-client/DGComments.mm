@@ -148,17 +148,34 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 @interface DGCommentText:UILabel
 @property(nonatomic,copy) void (^openImageAction)(NSString *,UIImageView *);
 @property(nonatomic,copy) void (^saveImageAction)(DGCommentImage *);
+@property(nonatomic,copy) void (^openMentionAction)(NSDictionary *);
 - (void)displayText:(NSString *)plain emojis:(NSArray<NSDictionary *> *)emojis;
+- (void)displayText:(NSString *)plain emojis:(NSArray<NSDictionary *> *)emojis mentions:(NSArray<NSDictionary *> *)mentions;
 @end
 @implementation DGCommentText{
     NSMutableArray<DGCommentImage *> *_emojiImages;NSMutableArray<NSNumber *> *_emojiPositions;
     NSTextStorage *_storage;NSLayoutManager *_layout;NSTextContainer *_container;
+    UITapGestureRecognizer *_mentionTap;
 }
 - (void)displayText:(NSString *)plain emojis:(NSArray<NSDictionary *> *)emojis{
+    [self displayText:plain emojis:emojis mentions:@[]];
+}
+- (void)displayText:(NSString *)plain emojis:(NSArray<NSDictionary *> *)emojis mentions:(NSArray<NSDictionary *> *)mentions{
     for(DGCommentImage *image in _emojiImages){[image remote:@""];[image removeFromSuperview];}
     _emojiImages=[NSMutableArray array];_emojiPositions=[NSMutableArray array];
     if(!plain.length&&emojis.count){NSMutableString *names=[NSMutableString string];for(NSDictionary *emoji in emojis)[names appendString:emoji[@"name"]?:@""];plain=names;}
     NSMutableAttributedString *text=[[NSMutableAttributedString alloc]initWithString:plain?:@"" attributes:@{NSFontAttributeName:self.font,NSForegroundColorAttributeName:self.textColor}];
+    for(NSDictionary *mention in mentions){
+        NSRange range=[mention[@"range"] rangeValue];
+        if(range.length&&range.location<text.length&&range.length<=text.length-range.location)
+            [text addAttributes:@{@"DGCommentMention":mention,NSForegroundColorAttributeName:UIColor.systemBlueColor} range:range];
+    }
+    if(mentions.count&&!_mentionTap){
+        _mentionTap=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(openMention:)];
+        _mentionTap.cancelsTouchesInView=NO;
+        [self addGestureRecognizer:_mentionTap];
+    }
+    _mentionTap.enabled=mentions.count>0;
     for(NSDictionary *emoji in emojis){NSString *name=emoji[@"name"],*url=emoji[@"url"];if(!name.length||!url.length)continue;NSUInteger start=0;
         while(start<text.length){NSRange range=[text.string rangeOfString:name options:0 range:NSMakeRange(start,text.length-start)];if(range.location==NSNotFound)break;
             NSTextAttachment *attachment=[NSTextAttachment new];
@@ -177,7 +194,7 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
         [image addGestureRecognizer:[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(openEmoji:)]];[image addGestureRecognizer:[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(saveEmoji:)]];
         [self addSubview:image];[self->_emojiImages addObject:image];[self->_emojiPositions addObject:@(range.location)];[image remote:url];
     }];
-    if(_emojiImages.count){
+    if(_emojiImages.count||mentions.count){
         _storage=[[NSTextStorage alloc]initWithAttributedString:text];
         _layout=[NSLayoutManager new];
         [_storage addLayoutManager:_layout];
@@ -189,6 +206,19 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
     [self invalidateIntrinsicContentSize];
     [self setNeedsLayout];
     [self setNeedsDisplay];
+}
+- (void)openMention:(UITapGestureRecognizer *)gesture {
+    if(!_layout||!_storage.length||!self.openMentionAction)return;
+    [self layoutHeightAtWidth:self.bounds.size.width];
+    CGPoint point=[gesture locationInView:self];
+    if(!CGRectContainsPoint([_layout usedRectForTextContainer:_container],point))return;
+    NSUInteger glyph=[_layout glyphIndexForPoint:point inTextContainer:_container fractionOfDistanceThroughGlyph:nil];
+    if(glyph>=_layout.numberOfGlyphs)return;
+    const CGRect bounds=[_layout boundingRectForGlyphRange:NSMakeRange(glyph,1) inTextContainer:_container];
+    if(!CGRectContainsPoint(bounds,point))return;
+    NSUInteger character=[_layout characterIndexForGlyphAtIndex:glyph];
+    NSDictionary *mention=[_storage attribute:@"DGCommentMention" atIndex:character effectiveRange:NULL];
+    if(mention)self.openMentionAction(mention);
 }
 - (CGFloat)layoutHeightAtWidth:(CGFloat)width {
     const CGSize size=CGSizeMake(MAX(1,width),CGFLOAT_MAX);
@@ -229,12 +259,14 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 @interface DGCommentCell : UITableViewCell<UIGestureRecognizerDelegate>
 @property(nonatomic,copy) void (^replyAction)(void);
 @property(nonatomic,copy) void (^profileAction)(void);
+@property(nonatomic,copy) void (^mentionAction)(NSDictionary *);
 @property(nonatomic,copy) void (^openImageAction)(NSString *,UIImageView *);
 @property(nonatomic,copy) void (^saveImageAction)(DGCommentImage *);
 @property(nonatomic,copy) void (^copyAction)(NSString *);
 @property(nonatomic,copy) dispatch_block_t mediaLayoutAction;
-- (void)display:(const Comment &)comment nested:(BOOL)nested expanded:(BOOL)expanded loading:(BOOL)loading recipient:(NSString *)recipient workAuthor:(BOOL)workAuthor;
+- (void)display:(const Comment &)comment nested:(BOOL)nested expanded:(BOOL)expanded loading:(BOOL)loading workAuthor:(BOOL)workAuthor;
 - (void)setThreadConnectionAbove:(BOOL)above below:(BOOL)below;
+- (void)displayMentions:(NSArray<NSDictionary *> *)mentions recipient:(NSDictionary *)recipient;
 - (void)setWorkAuthor:(BOOL)workAuthor;
 - (void)setAuthorReplied:(BOOL)authorReplied;
 - (void)threadExpanded:(BOOL)expanded loading:(BOOL)loading replies:(std::int64_t)replies nested:(BOOL)nested;
@@ -244,7 +276,8 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
     DGImage *_avatar;
     UIView *_threadLine;
     BOOL _lineAbove,_lineBelow;
-    UILabel *_name,*_authorBadge,*_authorReplyBadge,*_recipient,*_meta;DGCommentText *_body;
+    UILabel *_name,*_authorBadge,*_authorReplyBadge,*_meta;DGCommentText *_body,*_recipient;
+    NSArray<NSDictionary *> *_bodyEmojis;
     UIButton *_reply;
     UIActivityIndicatorView *_replySpinner;
     UIStackView *_stack,*_media,*_replyRow;
@@ -281,11 +314,13 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
         UIStackView *nameRow=[[UIStackView alloc]initWithArrangedSubviews:@[_name,_authorBadge,_authorReplyBadge,[UIView new]]];
         nameRow.alignment=UIStackViewAlignmentCenter;
         nameRow.spacing=5;
-        _recipient=Label(12,UIFontWeightMedium);_recipient.textColor=UIColor.secondaryLabelColor;_recipient.numberOfLines=0;_recipient.hidden=YES;
+        _recipient=[DGCommentText new];_recipient.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium];_recipient.textColor=UIColor.secondaryLabelColor;_recipient.numberOfLines=0;_recipient.userInteractionEnabled=YES;_recipient.hidden=YES;
         _body=[DGCommentText new];_body.font=[UIFont systemFontOfSize:15];_body.textColor=UIColor.labelColor; _body.numberOfLines=0; _body.userInteractionEnabled=YES;
         [_body setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisVertical];
         [_recipient setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisVertical];
         __weak DGCommentCell *weakSelf=self;_body.openImageAction=^(NSString *url,UIImageView *source){DGCommentCell *cell=weakSelf;if(cell.openImageAction)cell.openImageAction(url,source);};_body.saveImageAction=^(DGCommentImage *image){DGCommentCell *cell=weakSelf;if(cell.saveImageAction)cell.saveImageAction(image);};
+        _body.openMentionAction=^(NSDictionary *mention){DGCommentCell *cell=weakSelf;if(cell.mentionAction)cell.mentionAction(mention);};
+        _recipient.openMentionAction=_body.openMentionAction;
         UILongPressGestureRecognizer *copy=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(copyText:)];copy.delegate=self;[_body addGestureRecognizer:copy];
         _meta=Label(11,UIFontWeightRegular); _meta.textColor=UIColor.secondaryLabelColor;
         [_meta setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisVertical];
@@ -351,16 +386,14 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
     };
     if(!image.stillMotionURL.length)[image remote:url];
 }
-- (void)display:(const Comment &)comment nested:(BOOL)nested expanded:(BOOL)expanded loading:(BOOL)loading recipient:(NSString *)recipient workAuthor:(BOOL)workAuthor {
+- (void)display:(const Comment &)comment nested:(BOOL)nested expanded:(BOOL)expanded loading:(BOOL)loading workAuthor:(BOOL)workAuthor {
     [_avatar remote:Text(comment.avatar)]; _leading.constant=nested?66:18;
     _avatarWidth.constant=nested?28:36; _avatarHeight.constant=nested?28:36; _avatar.layer.cornerRadius=nested?14:18;
     _avatar.accessibilityLabel=[Text(comment.author) stringByAppendingString:@"的主页"];
-    _recipient.hidden=!recipient.length;
-    _recipient.text=recipient.length?[NSString stringWithFormat:@"回复 %@",recipient]:nil;
     _name.text=Text(comment.author); _plainText=Text(comment.text); _body.hidden=comment.text.empty()&&comment.emoticons.empty();
     [self setWorkAuthor:workAuthor];
     self.clipsToBounds=nested;
-    NSMutableArray *emojis=[NSMutableArray array];for(const auto &emoji:comment.emoticons)[emojis addObject:@{@"name":Text(emoji.first),@"url":Text(emoji.second)}];[_body displayText:_plainText emojis:emojis];
+    NSMutableArray *emojis=[NSMutableArray array];for(const auto &emoji:comment.emoticons)[emojis addObject:@{@"name":Text(emoji.first),@"url":Text(emoji.second)}];_bodyEmojis=emojis.copy;
     [self clearMedia];
     for(std::size_t index=0;index<comment.images.size();++index){
         NSString *motion=index<comment.imageMotions.size()?Text(comment.imageMotions[index]):nil;
@@ -378,6 +411,15 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
     NSString *location=Text(comment.location); if(location.length)[parts addObject:location];
      _meta.text=[parts componentsJoinedByString:@"   "];
     [self threadExpanded:expanded loading:loading replies:comment.replies nested:nested];
+}
+- (void)displayMentions:(NSArray<NSDictionary *> *)mentions recipient:(NSDictionary *)recipient {
+    [_body displayText:_plainText emojis:_bodyEmojis mentions:mentions];
+    NSString *name=recipient[@"name"];
+    _recipient.hidden=!name.length;
+    NSString *text=name.length?[@"回复 @" stringByAppendingString:name]:@"";
+    NSMutableDictionary *link=[recipient mutableCopy];
+    link[@"range"]=[NSValue valueWithRange:NSMakeRange(3,text.length>3?text.length-3:0)];
+    [_recipient displayText:text emojis:@[] mentions:link?@[link]:@[]];
 }
 - (void)setThreadConnectionAbove:(BOOL)above below:(BOOL)below {
     _lineAbove=above;_lineBelow=below;
@@ -418,6 +460,10 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
         [_body invalidateIntrinsicContentSize];
         [_body setNeedsDisplay];
     }
+    if(fabs(_recipient.preferredMaxLayoutWidth-bodyWidth)>.5){
+        _recipient.preferredMaxLayoutWidth=bodyWidth;
+        [_recipient invalidateIntrinsicContentSize];
+    }
     for(DGCommentImage *image in _media.arrangedSubviews)[image availableWidth:bodyWidth];
 }
 - (void)profile { if(self.profileAction)self.profileAction(); }
@@ -440,7 +486,7 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
     DGClearReplyDrop(self);
     [_replySpinner stopAnimating];
     _authorReplyBadge.hidden=YES;
-    self.mediaLayoutAction=nil;self.copyAction=nil;self.replyAction=nil; self.profileAction=nil; self.openImageAction=nil; self.saveImageAction=nil;[_body displayText:@"" emojis:@[]]; [self clearMedia];
+    self.mediaLayoutAction=nil;self.copyAction=nil;self.replyAction=nil; self.profileAction=nil;self.mentionAction=nil; self.openImageAction=nil; self.saveImageAction=nil;[_body displayText:@"" emojis:@[]];[_recipient displayText:@"" emojis:@[]]; [self clearMedia];
 }
 @end
 
@@ -494,7 +540,7 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 
 namespace {
 struct DGReplyRow {
-    std::size_t item;
+    std::size_t item,root;
     bool connectedAbove,connectedBelow;
     bool operator==(const DGReplyRow &) const = default;
 };
@@ -537,7 +583,7 @@ struct DGReplyState {
                 pending.pop_back();
                 if(visited[item])continue;
                 visited[item]=true;
-                rows.push_back({item,rows.size()>start,true});
+                rows.push_back({item,root,rows.size()>start,true});
                 pending.insert(pending.end(),children[item].rbegin(),children[item].rend());
             }
             rows.back().connectedBelow=false;
@@ -547,6 +593,46 @@ struct DGReplyState {
         regrouped=previous.size()>rows.size()||!std::equal(previous.begin(),previous.end(),rows.begin());
     }
 }; }
+
+static NSDictionary *DGCommentMentionLink(NSRange range, NSString *name, NSString *sec, NSString *uid) {
+    return @{@"range":[NSValue valueWithRange:range],@"name":name?:@"",@"sec":sec?:@"",@"uid":uid?:@""};
+}
+static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
+    NSString *text=Text(comment.text);
+    NSMutableArray *links=[NSMutableArray array];
+    NSMutableIndexSet *covered=[NSMutableIndexSet indexSet];
+    for(const auto &entry:comment.mentions){
+        NSRange range=NSMakeRange(entry.start,entry.end-entry.start);
+        if(NSMaxRange(range)>text.length||[text characterAtIndex:range.location]!='@'){
+            NSRange points=NSMakeRange(entry.start,entry.end-entry.start);
+            NSData *prefix=[text dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
+            if(NSMaxRange(points)>prefix.length/4)continue;
+            NSData *before=[prefix subdataWithRange:NSMakeRange(0,4*points.location)];
+            NSData *token=[prefix subdataWithRange:NSMakeRange(4*points.location,4*points.length)];
+            NSString *head=[[NSString alloc]initWithData:before encoding:NSUTF32LittleEndianStringEncoding];
+            NSString *word=[[NSString alloc]initWithData:token encoding:NSUTF32LittleEndianStringEncoding];
+            range=NSMakeRange(head.length,word.length);
+        }
+        if(!range.length||NSMaxRange(range)>text.length||[text characterAtIndex:range.location]!='@'||
+           [covered intersectsIndexesInRange:range])continue;
+        NSString *name=[[text substringWithRange:NSMakeRange(range.location+1,range.length-1)]
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if(!name.length)continue;
+        [links addObject:DGCommentMentionLink(range,name,Text(entry.sec),Text(entry.uid))];
+        [covered addIndexesInRange:range];
+    }
+    static NSRegularExpression *pattern;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{pattern=[NSRegularExpression regularExpressionWithPattern:@"(?<![\\p{L}\\p{N}._%+-])@[^\\S\\r\\n]*([\\p{L}\\p{M}\\p{N}_·.-]+)" options:0 error:nil];});
+    [pattern enumerateMatchesInString:text options:0 range:NSMakeRange(0,text.length)
+        usingBlock:^(NSTextCheckingResult *match, NSMatchingFlags flags, BOOL *stop){
+        if(links.count>=32){*stop=YES;return;}
+        if(!match||[covered intersectsIndexesInRange:match.range])return;
+        NSString *name=[text substringWithRange:[match rangeAtIndex:1]];
+        [links addObject:DGCommentMentionLink(match.range,name,nil,nil)];
+    }];
+    return links.copy;
+}
 
 @interface DGComments () <UITableViewDataSource,UITableViewDelegate,UIGestureRecognizerDelegate>
 @end
@@ -1062,6 +1148,34 @@ struct DGReplyState {
     if(section<0||(std::size_t)section>=_comments.size())return 0; auto found=_replyStates.find(_comments[section].id);
     return found!=_replyStates.end()&&found->second.expanded&&(!found->second.loading||found->second.loaded)?(NSInteger)found->second.rows.size()+2:1;
 }
+- (void)openMention:(NSDictionary *)mention {
+    NSString *sec=mention[@"sec"],*uid=mention[@"uid"],*name=mention[@"name"];
+    if(sec.length){if(self.profileAction)self.profileAction(sec,name);return;}
+    if(!name.length)return;
+    __weak DGComments *weak=self;
+    NSString *query=uid.length?uid:name;
+    [_bridge request:@"searchUsers" parameters:@{@"kw":query,@"cursor":@"0",@"_backgroundSearch":@YES}
+        completion:^(NSDictionary *response,NSString *error){
+        DGComments *panel=weak;
+        if(!panel||!panel.viewIfLoaded.window)return;
+        NSMutableDictionary<NSString *,NSDictionary *> *matches=[NSMutableDictionary dictionary];
+        for(NSDictionary *candidate in Array(response[@"items"])){
+            NSString *identifier=Text(String(candidate[@"sec"]));
+            NSString *nickname=Text(String(candidate[@"nickname"]));
+            NSString *handle=Text(String(candidate[@"handle"]));
+            if(!identifier.length)continue;
+            if(uid.length&&[uid isEqualToString:Text(String(candidate[@"uid"]))]){
+                if(panel.profileAction)panel.profileAction(identifier,nickname);
+                return;
+            }
+            if(!uid.length&&([nickname isEqualToString:name]||[handle isEqualToString:name]))matches[identifier]=candidate;
+        }
+        if(matches.count==1&&panel.profileAction){
+            NSString *identifier=matches.allKeys.firstObject;
+            panel.profileAction(identifier,Text(String(matches[identifier][@"nickname"])));
+        }else DGToast(panel,matches.count>1?@"有多个同名账号，无法确认主页":error?:@"未找到这位用户的主页");
+    }];
+}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     const Comment &parent=_comments[indexPath.section]; NSString *parentID=Text(parent.id);
     auto found=_replyStates.find(parent.id); DGReplyState *state=found==_replyStates.end()?nullptr:&found->second;
@@ -1074,15 +1188,22 @@ struct DGReplyState {
     const Comment &comment=indexPath.row==0?parent:state->atRow(indexPath.row);
     DGCommentCell *cell=[tableView dequeueReusableCellWithIdentifier:@"comment" forIndexPath:indexPath];
     cell.mediaLayoutAction=nil;
-    NSString *recipient=nil;
+    NSDictionary *recipient=nil;
     const DGReplyRow *replyRow=indexPath.row>0?&state->rows[indexPath.row-1]:nullptr;
     if(replyRow&&!comment.replyToID.empty()&&comment.replyToID!=parent.id){
-        if(auto target=state->items.indexOf(comment.replyToID))recipient=Text(state->items[*target].author);
-        if(!recipient.length)recipient=Text(comment.replyToAuthor);
+        const auto target=state->items.indexOf(comment.replyToID);
+        if(!target||*target!=replyRow->root){
+            const auto &name=target?state->items[*target].author:comment.replyToAuthor;
+            const auto &sec=target&&!state->items[*target].authorID.empty()?state->items[*target].authorID:comment.replyToAuthorID;
+            const auto &uid=target&&!state->items[*target].authorUID.empty()?state->items[*target].authorUID:comment.replyToAuthorUID;
+            if(!name.empty())recipient=DGCommentMentionLink(NSMakeRange(0,0),Text(name),Text(sec),Text(uid));
+        }
     }
     const BOOL workAuthor=douglass::matchesAuthor(comment.authorID,comment.authorUID,_workAuthorID,_workAuthorUID);
-    [cell display:comment nested:indexPath.row>0 expanded:state&&state->expanded loading:state&&state->loading&&!state->loaded recipient:recipient workAuthor:workAuthor];
+    [cell display:comment nested:indexPath.row>0 expanded:state&&state->expanded loading:state&&state->loading&&!state->loaded workAuthor:workAuthor];
     [cell setThreadConnectionAbove:replyRow&&replyRow->connectedAbove below:replyRow&&replyRow->connectedBelow];
+    [cell displayMentions:DGCommentMentionLinks(comment) recipient:recipient];
+    cell.mentionAction=^(NSDictionary *mention){[weakSelf openMention:mention];};
     [cell sizeContentForWidth:tableView.bounds.size.width];
     [cell setAuthorReplied:[self authorRepliedTo:comment thread:state]];
     __weak DGCommentCell *weakCell=cell;
