@@ -128,11 +128,12 @@ static inline UIVisualEffectView *Glass(CGFloat radius) {
     view.layer.cornerRadius = radius;
     view.layer.cornerCurve = kCACornerCurveContinuous;
     view.clipsToBounds = YES;
+    DGStyleGlass(view,NO);
     return view;
 }
 static inline UIVisualEffectView *DGGlassCard(CGFloat radius) {
     UIVisualEffectView *view=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
-    view.contentView.backgroundColor=[DGCardBackground() colorWithAlphaComponent:.90];
+    DGStyleGlass(view,YES);
     view.layer.cornerRadius=radius;
     view.layer.cornerCurve=kCACornerCurveContinuous;
     view.clipsToBounds=YES;
@@ -198,6 +199,8 @@ BOOL DGContentAllowed(const Work &work);
 void DGSeenScope(NSString *uid);
 void DGMusicPlay(NSDictionary *music);
 void DGMusicPause(void);
+BOOL DGMusicToggleCurrent(NSString *identifier);
+BOOL DGMusicWantsPlayback(void);
 void DGConfigureVideoAudioSession(void);
 void DGMusicStop(void);
 void DGMusicSetOwner(UIViewController *owner);

@@ -147,13 +147,13 @@ NSString *ReadRecentLog() {
     NSString *_lastText;BOOL _reading;
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];self.title=@"诊断日志";self.view.backgroundColor=DGPageBackground();
+    [super viewDidLoad];self.title=@"诊断日志";DGStyleSurface(self.view,NO,1);
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
     UIBarButtonItem *refresh=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshNow)];
     UIBarButtonItem *save=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(exportLog)];
     refresh.accessibilityLabel=@"刷新日志";save.accessibilityLabel=@"导出完整日志";self.navigationItem.rightBarButtonItems=@[save,refresh];
     _summary=Label(12,UIFontWeightMedium);_summary.textColor=UIColor.secondaryLabelColor;_summary.numberOfLines=2;
-    _contents=[UITextView new];_contents.backgroundColor=DGCardBackground();_contents.textColor=UIColor.labelColor;
+    _contents=[UITextView new];DGStyleSurface(_contents,YES,1);_contents.textColor=UIColor.labelColor;
     _contents.font=[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];_contents.editable=NO;_contents.selectable=YES;
     _contents.textContainerInset=UIEdgeInsetsMake(12,12,16,12);_contents.alwaysBounceVertical=YES;
     [self.view addSubview:_summary];[self.view addSubview:_contents];

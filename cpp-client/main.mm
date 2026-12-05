@@ -17,7 +17,7 @@ UIViewController *DGMakeFeedController(void);
     if (![scene isKindOfClass:UIWindowScene.class]) return;
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.overrideUserInterfaceStyle=DGPreferredStyle();
-    self.window.backgroundColor=DGPageBackground();
+    DGStyleSurface(self.window,NO,1);
     self.window.rootViewController = DGMakeFeedController();
     [self.window makeKeyAndVisible];DGRefreshRateApply();
 }

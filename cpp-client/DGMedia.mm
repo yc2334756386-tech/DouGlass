@@ -67,7 +67,7 @@ static BOOL DGPrewarmAllowed=NO;
   lifecycle=std::make_shared<douglass::PreparedPlaybackState>();
   _createdAt=CACurrentMediaTime();NSURL *address=[NSURL URLWithString:url];_sourceKind=address.fileURL?@"local":([address.path containsString:@"/aweme/v1/play/"]?@"redirect":@"direct");
   _item=[AVPlayerItem playerItemWithAsset:Asset(url)];
-  _item.preferredForwardBufferDuration=4;
+  _item.preferredForwardBufferDuration=8;
   _item.audioTimePitchAlgorithm=algorithm;
   _player=[AVPlayer new];_player.automaticallyWaitsToMinimizeStalling=NO;
   [_player addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:NULL];[_item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:NULL];
@@ -926,18 +926,6 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  const auto observed=[self playbackObservation];
  if(!_core.allows(douglass::PlayerTask::tick,observed))return;double seconds=CMTimeGetSeconds(time),duration=CMTimeGetSeconds(_player.currentItem.duration);
  const double now=CACurrentMediaTime();
- if(_core.state().active&&!_core.state().paused&&!_core.state().dragging&&!_core.state().seeking&&
-    !douglass::playbackAtEnd(_core.continuity.checkpoint(),duration)&&
-    _core.continuity.needsRecovery(observed.seconds,now)){
-  const double resumeAt=_core.continuity.checkpoint();
-  if(DGDiagnosticEnabled())
-   DGDiagnostic(@"playback.boost.position_recovery",[NSString stringWithFormat:@"from=%.3f resume_at=%.3f",seconds,resumeAt]);
-  [_slider stopFollowing];
-  _core.remember(resumeAt);
-  _core.start.position(resumeAt);
-  [self applyPendingPlaybackPosition];
-  return;
- }
  if(_core.state().active&&!_core.state().paused&&!_core.state().dragging&&!_core.state().seeking)[_slider followPlayer:_player duration:duration];
  const double displaySeconds=_core.continuity.displayPosition(seconds,now);
  _elapsed.text=TimeLabel(displaySeconds);_totalTime.text=TimeLabel(duration);[self displayFirstFrame];
@@ -1142,6 +1130,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  if(action==douglass::RateAction::unchanged){[_holdDiagnostics event:@"skipped" detail:@"reason=rate_already_set"];return;}
  if(action==douglass::RateAction::start||_player.timeControlStatus!=AVPlayerTimeControlStatusPlaying)[self playCurrentVideo];
  else {
+  DGDeferPrerolls();
   [_holdDiagnostics commandRate:desired path:@"current_timebase"];
   [_player setRate:(float)desired time:kCMTimeInvalid atHostTime:kCMTimeInvalid];
   [_holdDiagnostics commandReturned];

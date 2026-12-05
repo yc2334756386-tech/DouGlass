@@ -39,11 +39,8 @@ public:
     void reset() noexcept;
     void begin(double position,double now) noexcept;
     double displayPosition(double position,double now) noexcept;
-    bool needsRecovery(double position,double now) noexcept;
-    double checkpoint() const noexcept {return position_;}
 private:
-    double position_=0,deadline_=0,behindSince_=-1,behindPosition_=0;
-    bool recovered_=false;
+    double position_=0,deadline_=0;
 };
 class PlaybackStartGate {
 public:

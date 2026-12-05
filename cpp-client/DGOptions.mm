@@ -48,7 +48,7 @@ static NSDictionary *Action(NSString *title,NSString *action,NSString *detail){r
 @end
 @implementation DGSettingControlCell
 - (instancetype)initWithTitle:(NSString *)title detail:(NSString *)detail control:(UIView *)control{
- if((self=[super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil])){self.selectionStyle=UITableViewCellSelectionStyleNone;self.backgroundColor=[DGCardBackground() colorWithAlphaComponent:.88];self.heading=Label(15,UIFontWeightMedium);UILabel *subtitle=Label(11,UIFontWeightRegular);subtitle.textColor=UIColor.secondaryLabelColor;subtitle.numberOfLines=2;subtitle.text=detail;subtitle.hidden=!detail.length;self.heading.text=title;UIStackView *stack=[[UIStackView alloc]initWithArrangedSubviews:@[self.heading,subtitle,control]];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=8;stack.translatesAutoresizingMaskIntoConstraints=NO;[self.contentView addSubview:stack];[NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],[stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],[stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],[stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],[control.heightAnchor constraintEqualToConstant:32]]];}return self;
+ if((self=[super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil])){self.selectionStyle=UITableViewCellSelectionStyleNone;DGStyleSurface(self,YES,.88);self.heading=Label(15,UIFontWeightMedium);UILabel *subtitle=Label(11,UIFontWeightRegular);subtitle.textColor=UIColor.secondaryLabelColor;subtitle.numberOfLines=2;subtitle.text=detail;subtitle.hidden=!detail.length;self.heading.text=title;UIStackView *stack=[[UIStackView alloc]initWithArrangedSubviews:@[self.heading,subtitle,control]];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=8;stack.translatesAutoresizingMaskIntoConstraints=NO;[self.contentView addSubview:stack];[NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],[stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],[stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],[stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],[control.heightAnchor constraintEqualToConstant:32]]];}return self;
 }
 @end
 enum class DGWorkAction : NSInteger {
@@ -105,7 +105,7 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
  @[Switch(@"撑满画面",@"douglass.fillPortrait",@"仅对竖屏视频生效",NO),Range(@"撑满触发门槛",@"douglass.fillThreshold",0,100,72,1,@"原比例画面占播放区域达到此百分比才撑满"),Switch(@"一键清屏",@"douglass.clean.knob",@"显示可拖动的玻璃旋钮，点按清屏或恢复",NO),Segments(@"实时环境光",@"douglass.ambient",@[@"亮",@"中",@"暗",@"很暗",@"关"],1,@""),Switch(@"优化画质",@"douglass.quality",@"优先高清片源，切换时可能短暂缓冲",NO),Switch(@"提高帧率",@"douglass.highFPS",@"优先平台实际提供的高帧率片源",NO)],
  @[Switch(@"后台音频播放",@"douglass.backgroundAudio",@"退到后台只播放声音，返回后接续画面",NO),Switch(@"画中画",@"douglass.pip",@"关闭后台音频后，可在支持的设备上自动开启",NO),Switch(@"自动上滑",@"douglass.autoScroll",@"视频播完后播放下一条，评论打开时循环当前视频",NO),Range(@"加速到的最高倍速",@"douglass.holdMaximum",2,4,3,.1,@"识别长按即开始平滑加速，上滑可选更高档位"),Segments(@"变速声音",DGVideoPitchModeKey,@[@"保持音调",@"流畅优先"],1,@"下次载入视频生效。流畅优先时，音调随倍速变化。")],
  @[Switch(@"用清屏替换更多按钮",DGCleanShortcutKey,@"点按清屏或恢复，长按打开更多设置",NO),Action(@"全局动画曲线与速率",@"animation",@"拖动控制点或填写贝塞尔曲线数值"),Switch(@"强制 120Hz",@"douglass.force120",@"关闭时界面最高请求 80Hz",NO)],
- @[Segments(@"外观",@"douglass.appearance",@[@"深色",@"浅色",@"自动"],0,@"自动跟随手机的深色模式")],
+ @[Action(@"外观调节",@"appearance",@"预览个人主页，调节深浅亮度与玻璃色调")],
  @[Range(@"消息同步间隔",@"douglass.inbox.minutes",1,60,10,1,@"使用应用时自动同步，旧消息保留在本机"),Switch(@"显示新消息红点",@"douglass.inbox.badges",@"在信息入口和未读消息旁提醒",YES)],
  @[Switch(@"启用日志",@"douglass.diagnostics",@"记录应用运行、内存和长按变速诊断",NO),Action(@"查看日志",@"logsView",@"在应用内查看最近记录"),Action(@"导出日志",@"logsExport",@"通过系统分享面板保存到文件"),Action(@"清空日志目录",@"logsClear",@"")]
  ];return [_rows arrayByAddingObject:@[[self hasAccount]?Action(@"退出当前账号",@"logout",@""):Action(@"登录账号",@"login",@"")]];}
@@ -126,7 +126,7 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path{
  if(self.actions){
   UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-  cell.backgroundColor=[DGCardBackground() colorWithAlphaComponent:.88];
+  DGStyleSurface(cell,YES,.88);
   NSUInteger imageCount=Array(self.work[@"images"]).count;
   const NSUInteger action=static_cast<NSUInteger>(_workActions[path.row]);
   NSString *currentTitle=imageCount?(String(self.work[@"selectedMotion"]).empty()?@"保存当前图片":@"保存实况"):@"保存视频";
@@ -138,7 +138,7 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
  NSDictionary *row=[self rows][path.section][path.row];NSString *type=row[@"type"],*key=row[@"key"];id saved=key?[NSUserDefaults.standardUserDefaults objectForKey:key]:nil;double value=[saved?:row[@"default"] doubleValue];
  if([type isEqualToString:@"range"]){UISlider *slider=[UISlider new];slider.accessibilityIdentifier=key;slider.minimumValue=[row[@"min"]floatValue];slider.maximumValue=[row[@"max"]floatValue];slider.value=value;[slider addTarget:self action:@selector(rangeChanged:) forControlEvents:UIControlEventValueChanged];return [[DGSettingControlCell alloc]initWithTitle:[self rangeTitle:row value:value] detail:row[@"detail"] control:slider];}
  if([type isEqualToString:@"segments"]){UISegmentedControl *segments=[[UISegmentedControl alloc]initWithItems:row[@"items"]];segments.accessibilityIdentifier=key;segments.selectedSegmentIndex=MIN((NSInteger)Array(row[@"items"]).count-1,MAX(0,(NSInteger)value));[segments addTarget:self action:@selector(segmentsChanged:) forControlEvents:UIControlEventValueChanged];return [[DGSettingControlCell alloc]initWithTitle:row[@"title"] detail:row[@"detail"] control:segments];}
- UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];cell.backgroundColor=[DGCardBackground() colorWithAlphaComponent:.88];cell.textLabel.text=row[@"title"];cell.textLabel.font=[UIFont systemFontOfSize:15];cell.detailTextLabel.text=row[@"detail"];cell.detailTextLabel.numberOfLines=2;cell.detailTextLabel.font=[UIFont systemFontOfSize:11];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
+ UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];DGStyleSurface(cell,YES,.88);cell.textLabel.text=row[@"title"];cell.textLabel.font=[UIFont systemFontOfSize:15];cell.detailTextLabel.text=row[@"detail"];cell.detailTextLabel.numberOfLines=2;cell.detailTextLabel.font=[UIFont systemFontOfSize:11];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
  if([type isEqualToString:@"switch"]){UISwitch *toggle=[UISwitch new];toggle.accessibilityIdentifier=key;toggle.on=value!=0;if([key isEqualToString:@"douglass.pip"]&&![AVPictureInPictureController isPictureInPictureSupported]){toggle.enabled=NO;toggle.on=NO;cell.detailTextLabel.text=@"此设备不支持画中画";}if([key isEqualToString:@"douglass.force120"]){toggle.enabled=(self.view.window.windowScene.screen?:UIScreen.mainScreen).maximumFramesPerSecond>=120;cell.detailTextLabel.text=DGRefreshRateStatus();}[toggle addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;cell.selectionStyle=UITableViewCellSelectionStyleNone;}else{cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;if([row[@"action"]isEqualToString:@"logout"])cell.textLabel.textColor=UIColor.systemRedColor;if([row[@"action"]isEqualToString:@"font"]){NSString *font=[NSUserDefaults.standardUserDefaults stringForKey:@"douglass.danmaku.fontName"];if(font.length)cell.detailTextLabel.text=font;}}return cell;
 }
 - (void)notifyKey:(NSString *)key{if([key isEqualToString:DGVideoPitchModeKey])return;if([key hasPrefix:@"douglass.inbox."]){[NSNotificationCenter.defaultCenter postNotificationName:@"DGInboxPreferencesChanged" object:nil];return;}if([key isEqualToString:@"douglass.appearance"]){DGApplyAppearance();return;}if([key isEqualToString:@"douglass.diagnostics"]){DGDiagnosticEnable([NSUserDefaults.standardUserDefaults boolForKey:key]);return;}if([key isEqualToString:@"douglass.force120"]){DGRefreshRateApply();return;}NSString *notification=[key hasPrefix:@"douglass.filter."]?@"DGFiltersChanged":([key isEqualToString:@"douglass.quality"]||[key isEqualToString:@"douglass.highFPS"])?@"DGPlaybackQualityChanged":@"DouGlassSettingsChanged";[NSNotificationCenter.defaultCenter postNotificationName:notification object:nil];}
@@ -215,6 +215,15 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
  if([action isEqualToString:@"logsView"]){[self finish:^(UIViewController *host){DGDiagnosticShow(host);}];return;}
  if([action isEqualToString:@"logsExport"]){[self finish:^(UIViewController *host){DGDiagnosticExport(host);}];return;}
  if([action isEqualToString:@"logsClear"]){DGDiagnosticClear(self);return;}
+ if([action isEqualToString:@"appearance"]){
+  NSDictionary *profile=self.account;
+  [self finish:^(UIViewController *host){
+   DGNavigationController *nav=[[DGNavigationController alloc]initWithRootViewController:DGMakeAppearanceSettings(profile)];
+   DGConfigurePageTransition(nav);
+   [host presentViewController:nav animated:YES completion:nil];
+  }];
+  return;
+ }
  if([action isEqualToString:@"rgb"])[self rgb];
  if([action isEqualToString:@"login"]){
   if([self hasAccount])return;

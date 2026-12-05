@@ -65,9 +65,11 @@ static UIColor *DGSearchAccent() { return [UIColor colorWithRed:1 green:.14 blue
 
 @interface DGExplorePersonCell : UITableViewCell
 - (void)record:(NSDictionary *)record music:(BOOL)music;
+- (void)updateMusicState;
 @end
 @implementation DGExplorePersonCell {
     DGImage *_image;UILabel *_name,*_subtitle,*_chevron,*_newBadge;
+    NSString *_musicID,*_musicSubtitle;
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
     if((self=[super initWithStyle:style reuseIdentifier:identifier])) {
@@ -86,9 +88,16 @@ static UIColor *DGSearchAccent() { return [UIColor colorWithRed:1 green:.14 blue
 }
 - (void)record:(NSDictionary *)record music:(BOOL)music {
     _newBadge.hidden=![record[@"newInBatch"]boolValue];self.accessoryType=music?UITableViewCellAccessoryDetailButton:UITableViewCellAccessoryNone;_chevron.hidden=music;_image.layer.cornerRadius=music?12:28;[_image remote:DGValue(record[music?@"cover":@"avatar"])];
-    _name.text=DGValue(record[music?@"title":@"nickname"]);_name.textColor=music&&DGMusicMatches(DGValue(record[@"id"]))?UIColor.systemTealColor:UIColor.labelColor;
-    if(music){NSInteger seconds=Number(record[@"duration"]);_subtitle.text=[NSString stringWithFormat:@"%@%@",DGValue(record[@"author"]),seconds>0?[NSString stringWithFormat:@" · %ld:%02ld",(long)seconds/60,(long)seconds%60]:@""];}
+    _musicID=music?DGValue(record[@"id"]):nil;
+    _name.text=DGValue(record[music?@"title":@"nickname"]);_name.textColor=UIColor.labelColor;
+    if(music){NSInteger seconds=Number(record[@"duration"]);_musicSubtitle=[NSString stringWithFormat:@"%@%@",DGValue(record[@"author"]),seconds>0?[NSString stringWithFormat:@" · %ld:%02ld",(long)seconds/60,(long)seconds%60]:@""];[self updateMusicState];}
     else {NSString *signature=[DGValue(record[@"signature"])stringByReplacingOccurrencesOfString:@"\n" withString:@" "];BOOL known=record[@"followersKnown"]?[record[@"followersKnown"]boolValue]:record[@"followers"]!=nil;NSString *followers=known?[NSString stringWithFormat:@"%@ 粉丝",DGCount(record[@"followers"])]:@"粉丝数暂未提供";_subtitle.text=signature.length?[followers stringByAppendingFormat:@"\n%@",signature]:followers;}
+}
+- (void)updateMusicState {
+    if(!_musicID.length)return;
+    const BOOL selected=DGMusicMatches(_musicID);
+    _name.textColor=selected?UIColor.systemTealColor:UIColor.labelColor;
+    _subtitle.text=selected?[_musicSubtitle stringByAppendingString:DGMusicWantsPlayback()?@" · 播放中":@" · 已暂停"]:_musicSubtitle;
 }
 @end
 
@@ -328,7 +337,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
         _back=DGSearchIcon(@"chevron.left",@"返回");
         [self addSubview:_back];
         _bar=[UIView new];
-        _bar.backgroundColor=DGCardBackground();
+        DGStyleSurface(_bar,YES,1);
         _bar.layer.cornerRadius=9;
         [self addSubview:_bar];
         _field=[UITextField new];
@@ -472,7 +481,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
 - (instancetype)initWithFrame:(CGRect)frame {
     if((self=[super initWithFrame:frame])){
         _card=[UIView new];
-        _card.backgroundColor=DGCardBackground();
+        DGStyleSurface(_card,YES,1);
         _card.layer.cornerRadius=5;
         _card.clipsToBounds=YES;
         [self addSubview:_card];
@@ -614,7 +623,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     if((self=[super init])){_bridge=bridge;_mode=mode;_records=[NSMutableArray array];_ids=[NSMutableSet set];_query=@"";_history=[[DGHistoryStore alloc]initWithRecords:_records];__weak DGExplore *weak=self;_history.changed=^(NSIndexSet *rows){DGExplore *view=weak;if(!view)return;view->_filteredWorks=nil;if(view.viewIfLoaded.window&&view.navigationController.topViewController==view)[view reloadList];else view->_workCountsChanged=YES;};}return self;
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];self.view.backgroundColor=DGPageBackground();
+    [super viewDidLoad];DGStyleSurface(self.view,NO,1);
     _own=_mode==DGExploreProfile&&(self.resumeData?[self.resumeData[@"own"]boolValue]:!self.sec.length);
     self.title=_mode==DGExploreSearch?@"搜索":_mode==DGExploreMusic?@"原声":_mode==DGExploreFollowing?@"关注列表":_own?@"我的":self.displayName;
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
@@ -1466,8 +1475,19 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
         NSMutableDictionary *person=[self->_person mutableCopy];if([operation isEqualToString:@"follow"]){person[@"followStatus"]=result[@"followStatus"]?:@(add?1:0);person[@"followStatusKnown"]=@YES;}else person[@"blocked"]=@(add);self->_person=person;[self updateRelationship];if([operation isEqualToString:@"follow"])[self publishRelationship];[[[UIImpactFeedbackGenerator alloc]initWithStyle:UIImpactFeedbackStyleLight]impactOccurred];DGToast(self,[operation isEqualToString:@"follow"]?(add?@"已提交关注":@"已取消关注"):(add?@"已拉黑":@"已解除拉黑"));
     }];
 }
-- (void)toggleAudio{if(DGMusicMatches(DGValue(self.music[@"id"]))&&DGMusicPlayer().rate>0)DGMusicPause();else{DGMusicSetOwner(self);DGMusicPlay(self.music);}[self updateMusicPlayback];}
-- (void)updateMusicPlayback{if([self musicRows]){NSString *identifier=DGCurrentMusicID();BOOL playing=DGMusicPlayer().rate>0;if(![_lastQueueID isEqualToString:identifier]||_lastQueuePlaying!=playing){_lastQueueID=identifier;_lastQueuePlaying=playing;[self reloadList];}}[_play setImage:[UIImage systemImageNamed:DGMusicMatches(DGValue(self.music[@"id"]))&&DGMusicPlayer().rate>0?@"pause.fill":@"play.fill"] forState:UIControlStateNormal];}
+- (void)toggleAudio{if(!DGMusicToggleCurrent(DGValue(self.music[@"id"]))){DGMusicSetOwner(self);DGMusicPlay(self.music);}[self updateMusicPlayback];}
+- (void)updateMusicPlayback {
+ if([self musicRows]){
+  NSString *identifier=DGCurrentMusicID();
+  const BOOL playing=DGMusicWantsPlayback();
+  if(![_lastQueueID isEqualToString:identifier]||_lastQueuePlaying!=playing){
+   _lastQueueID=identifier;_lastQueuePlaying=playing;
+   for(UITableViewCell *cell in _table.visibleCells)
+    if([cell isKindOfClass:DGExplorePersonCell.class])[(DGExplorePersonCell *)cell updateMusicState];
+  }
+ }
+ [_play setImage:[UIImage systemImageNamed:DGMusicMatches(DGValue(self.music[@"id"]))&&DGMusicWantsPlayback()?@"pause.fill":@"play.fill"] forState:UIControlStateNormal];
+}
 - (void)pauseAudio{if(DGMusicMatches(DGValue(self.music[@"id"])))DGMusicPause();}
 - (void)collectMusic{
  if(_musicCollectBusy)return;NSString *identifier=DGValue(self.music[@"id"]);if(!identifier.length)return;_musicCollectBusy=YES;BOOL add=![self.music[@"collected"]boolValue];__weak DGExplore *weak=self;
@@ -1650,9 +1670,10 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  _returnSource=source;_returnSourceID=source?identifier.copy:nil;return source;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath{
+ [tableView deselectRowAtIndexPath:indexPath animated:NO];
  if(!_displayPeople&&!_displayMusic)return;NSArray *snapshot=_displayRecords?:@[];if(indexPath.row<0||indexPath.row>=(NSInteger)snapshot.count||self.navigationController.transitionCoordinator)return;NSDictionary *record=snapshot[indexPath.row];
  if(_displayPeople)[self.navigationController pushViewController:DGMakeProfile(_bridge,DGValue(record[@"sec"]),DGValue(record[@"nickname"]),@"") animated:YES];
- else{if(!DGValue(record[@"url"]).length){DGToast(self,@"平台未提供该曲目的播放地址");return;}if(DGMusicMatches(DGValue(record[@"id"]))&&DGMusicPlayer().rate>0)DGMusicPause();else{DGMusicSetOwner(self);DGMusicPlayQueue(snapshot,indexPath.row,_bridge,Text(_page.cursor()),_page.hasMore());}[self reloadList];}
+ else{if(!DGValue(record[@"url"]).length){DGToast(self,@"平台未提供该曲目的播放地址");return;}if(!DGMusicToggleCurrent(DGValue(record[@"id"]))){DGMusicSetOwner(self);DGMusicPlayQueue(snapshot,indexPath.row,_bridge,Text(_page.cursor()),_page.hasMore());}[self reloadList];}
 }
 - (void)tableView:(UITableView *)tableView accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)path{NSArray *snapshot=_displayRecords?:@[];if(_displayMusic&&path.row>=0&&path.row<(NSInteger)snapshot.count&&!self.navigationController.transitionCoordinator)[self.navigationController pushViewController:DGMakeMusic(_bridge,snapshot[path.row]) animated:YES];}
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath{
