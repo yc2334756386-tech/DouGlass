@@ -4,7 +4,6 @@
 #import "DGImageMotion.h"
 #import "DGAnimation.h"
 #import <objc/runtime.h>
-#include <array>
 #include <unordered_map>
 #include "InteractionState.hpp"
 static char DGCommentStillRequest;
@@ -257,6 +256,12 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 - (void)saveEmoji:(UILongPressGestureRecognizer *)gesture{if(gesture.state!=UIGestureRecognizerStateBegan)return;DGHaptic();if(self.saveImageAction)self.saveImageAction((DGCommentImage *)gesture.view);}
 @end
 
+static UIColor *DGReplyLinkColor(void) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
+        if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return [UIColor colorWithRed:.70 green:.91 blue:.94 alpha:1];
+        return [UIColor colorWithRed:.15 green:.33 blue:.42 alpha:1];
+    }];
+}
 @interface DGCommentCell : UITableViewCell<UIGestureRecognizerDelegate>
 @property(nonatomic,copy) void (^replyAction)(void);
 @property(nonatomic,copy) void (^profileAction)(void);
@@ -266,9 +271,8 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 @property(nonatomic,copy) void (^copyAction)(NSString *);
 @property(nonatomic,copy) dispatch_block_t mediaLayoutAction;
 - (void)display:(const Comment &)comment nested:(BOOL)nested expanded:(BOOL)expanded loading:(BOOL)loading workAuthor:(BOOL)workAuthor;
-- (void)setThreadConnectionAbove:(BOOL)above below:(BOOL)below;
+- (void)setThreadConnectionAbove:(BOOL)above below:(BOOL)below depth:(NSUInteger)depth;
 - (void)displayMentions:(NSArray<NSDictionary *> *)mentions;
-- (void)setReplyBranchAbove:(NSUInteger)above below:(NSUInteger)below starts:(NSUInteger)starts ends:(NSUInteger)ends;
 - (void)setWorkAuthor:(BOOL)workAuthor;
 - (void)setAuthorReplied:(BOOL)authorReplied;
 - (void)threadExpanded:(BOOL)expanded loading:(BOOL)loading replies:(std::int64_t)replies nested:(BOOL)nested;
@@ -276,10 +280,9 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 @end
 @implementation DGCommentCell {
     DGImage *_avatar;
-    UIView *_threadLine;
+    CAShapeLayer *_threadPath;
     BOOL _lineAbove,_lineBelow;
-    CAShapeLayer *_replyBranches;
-    NSUInteger _branchAbove,_branchBelow,_branchStarts,_branchEnds;
+    NSLayoutConstraint *_avatarTop,*_stackTop,*_stackBottom;
     UILabel *_name,*_authorBadge,*_authorReplyBadge,*_meta;DGCommentText *_body;
     NSArray<NSDictionary *> *_bodyEmojis;
     UIButton *_reply;
@@ -328,10 +331,7 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
         _media=[UIStackView new]; _media.axis=UILayoutConstraintAxisVertical; _media.alignment=UIStackViewAlignmentLeading; _media.spacing=8;
         _reply=[UIButton buttonWithType:UIButtonTypeSystem]; _reply.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft;
         _reply.titleLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-        _reply.tintColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
-            if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return [UIColor colorWithRed:.70 green:.91 blue:.94 alpha:1];
-            return [UIColor colorWithRed:.15 green:.33 blue:.42 alpha:1];
-        }];
+        _reply.tintColor=DGReplyLinkColor();
         [_reply addTarget:self action:@selector(replies) forControlEvents:UIControlEventTouchUpInside];
         _replySpinner=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
         _replySpinner.color=_reply.tintColor;
@@ -342,20 +342,19 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
         _stack=[[UIStackView alloc] initWithArrangedSubviews:@[nameRow,_body,_media,_meta,_replyRow]];
         _stack.axis=UILayoutConstraintAxisVertical; _stack.spacing=7;
         _avatar.translatesAutoresizingMaskIntoConstraints=NO; _stack.translatesAutoresizingMaskIntoConstraints=NO;
-        _threadLine=[UIView new];
-        _threadLine.backgroundColor=UIColor.separatorColor;
-        _threadLine.userInteractionEnabled=NO;
-        [self.contentView addSubview:_threadLine];
+
         [self.contentView addSubview:_avatar]; [self.contentView addSubview:_stack];
         _leading=[_avatar.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:18];
         _avatarWidth=[_avatar.widthAnchor constraintEqualToConstant:36]; _avatarHeight=[_avatar.heightAnchor constraintEqualToConstant:36];
         _bodyLeading=[_stack.leadingAnchor constraintEqualToAnchor:_avatar.trailingAnchor constant:11];
+        _avatarTop=[_avatar.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14];
+        _stackTop=[_stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14];
+        _stackBottom=[_stack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-13];
         [NSLayoutConstraint activateConstraints:@[_leading,_avatarWidth,_avatarHeight,
-            [_avatar.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14],
+            _avatarTop,
             _bodyLeading,
             [_stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20],
-            [_stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14],
-            [_stack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-13]]];
+            _stackTop,_stackBottom]];
     } return self;
 }
 - (void)clearMedia {
@@ -419,25 +418,22 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 - (void)displayMentions:(NSArray<NSDictionary *> *)mentions {
     [_body displayText:_plainText emojis:_bodyEmojis mentions:mentions];
 }
-- (void)setReplyBranchAbove:(NSUInteger)above below:(NSUInteger)below starts:(NSUInteger)starts ends:(NSUInteger)ends {
-    _branchAbove=above;_branchBelow=below;_branchStarts=starts;_branchEnds=ends;
-    if((above|below|starts|ends)&&!_replyBranches){
-        _replyBranches=[CAShapeLayer layer];
-        _replyBranches.lineWidth=1.5;
-        _replyBranches.lineCap=kCALineCapRound;
-        _replyBranches.lineJoin=kCALineJoinRound;
-        _replyBranches.fillColor=nil;
-        [self.contentView.layer insertSublayer:_replyBranches atIndex:0];
-    }
-    _replyBranches.hidden=!(above|below|starts|ends);
-    [self setNeedsLayout];
-}
-- (void)setThreadConnectionAbove:(BOOL)above below:(BOOL)below {
+- (void)setThreadConnectionAbove:(BOOL)above below:(BOOL)below depth:(NSUInteger)depth {
     _lineAbove=above;_lineBelow=below;
-    _threadLine.hidden=!above&&!below;
-    if(above){_leading.constant=69;_avatarWidth.constant=22;_avatarHeight.constant=22;_avatar.layer.cornerRadius=11;}
-    _bodyLeading.constant=above?17:11;
-    _body.font=[UIFont systemFontOfSize:above?13:15];
+    _threadPath.hidden=!above&&!below;
+    const NSUInteger indent=MIN(depth,3);
+    if(indent){
+        _leading.constant=69+indent*11;
+        _avatarWidth.constant=_avatarHeight.constant=22;
+        _avatar.layer.cornerRadius=11;
+    }
+    _bodyLeading.constant=indent?8:11;
+    _avatarTop.constant=_stackTop.constant=indent?5:14;
+    _stackBottom.constant=indent?-5:-13;
+    _stack.spacing=indent?5:8;
+    _name.font=[UIFont systemFontOfSize:indent?11:12 weight:UIFontWeightSemibold];
+    _body.font=[UIFont systemFontOfSize:indent?13:15];
+    _meta.font=[UIFont systemFontOfSize:indent?10:11];
     [self setNeedsLayout];
 }
 - (void)setWorkAuthor:(BOOL)workAuthor {
@@ -460,36 +456,26 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
     [super layoutSubviews];
     const CGRect avatar=_avatar.frame;
     const CGFloat start=_lineAbove?0:CGRectGetMaxY(avatar);
-    const CGFloat end=_lineBelow?CGRectGetHeight(self.contentView.bounds):CGRectGetMinY(avatar);
-    _threadLine.frame=CGRectMake(CGRectGetMidX(avatar)-.75,start,1.5,MAX(0,end-start));
-    if(_replyBranches&&!_replyBranches.hidden){
-        const CGRect name=[_name convertRect:_name.bounds toView:self.contentView];
-        const CGRect body=[_body convertRect:_body.bounds toView:self.contentView];
-        const CGFloat nameY=CGRectGetMidY(name);
-        const CGFloat bodyY=_body.hidden?nameY:CGRectGetMinY(body)+MIN(CGRectGetHeight(body),_body.font.lineHeight)*.5;
-        const CGFloat textX=CGRectGetMinX(name)-3;
+    const CGFloat end=_lineBelow?CGRectGetHeight(self.contentView.bounds):CGRectGetMidY(avatar);
+    if(_lineAbove||_lineBelow){
+        const CGFloat center=80;
+        if(!_threadPath){
+            _threadPath=[CAShapeLayer layer];_threadPath.lineWidth=1.5;
+            _threadPath.fillColor=nil;_threadPath.lineCap=kCALineCapRound;
+            [self.contentView.layer insertSublayer:_threadPath atIndex:0];
+        }
         UIBezierPath *path=[UIBezierPath bezierPath];
-        const CGFloat gap=MAX(4,textX-CGRectGetMaxX(avatar));
-        const CGFloat laneWidth=MIN(3,(gap-2)/4);
-        for(NSUInteger lane=0;lane<4;++lane){
-            const NSUInteger bit=1u<<lane;
-            if(!((_branchAbove|_branchBelow|_branchStarts|_branchEnds)&bit))continue;
-            const CGFloat x=textX-3-lane*laneWidth;
-            if((_branchAbove|_branchBelow)&bit){
-                const CGFloat top=_branchAbove&bit?0:nameY;
-                const CGFloat bottom=_branchBelow&bit?CGRectGetHeight(self.contentView.bounds):bodyY;
-                [path moveToPoint:CGPointMake(x,top)];
-                [path addLineToPoint:CGPointMake(x,bottom)];
-            }
-            if(_branchStarts&bit){[path moveToPoint:CGPointMake(textX,nameY)];[path addLineToPoint:CGPointMake(x,nameY)];}
-            if(_branchEnds&bit){[path moveToPoint:CGPointMake(x,bodyY)];[path addLineToPoint:CGPointMake(textX,bodyY)];}
+        [path moveToPoint:CGPointMake(center,start)];[path addLineToPoint:CGPointMake(center,end)];
+        if(CGRectGetMinX(avatar)>center){
+            [path moveToPoint:CGPointMake(center,CGRectGetMidY(avatar))];
+            [path addLineToPoint:CGPointMake(CGRectGetMinX(avatar),CGRectGetMidY(avatar))];
         }
         [CATransaction begin];[CATransaction setDisableActions:YES];
-        _replyBranches.frame=self.contentView.bounds;
-        _replyBranches.strokeColor=[UIColor.separatorColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
-        _replyBranches.path=path.CGPath;
-        [CATransaction commit];
+        _threadPath.frame=self.contentView.bounds;
+        _threadPath.strokeColor=[UIColor.separatorColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+        _threadPath.path=path.CGPath;[CATransaction commit];
     }
+    _threadPath.hidden=!_lineAbove&&!_lineBelow;
 }
 - (void)sizeContentForWidth:(CGFloat)width {
     CGFloat bodyWidth=width-_leading.constant-_avatarWidth.constant-_bodyLeading.constant-20;
@@ -538,7 +524,7 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
     if((self=[super initWithStyle:style reuseIdentifier:identifier])) {
         self.backgroundColor=UIColor.clearColor; self.selectionStyle=UITableViewCellSelectionStyleNone;
         _load=[UIButton buttonWithType:UIButtonTypeSystem]; _load.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft;
-        _load.titleLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium]; _load.tintColor=[UIColor colorWithRed:.70 green:.91 blue:.94 alpha:1];
+        _load.titleLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium]; _load.tintColor=DGReplyLinkColor();
         _spinner=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
         _spinner.hidesWhenStopped=YES;_spinner.userInteractionEnabled=NO;
         _spinner.frame=CGRectMake(0,2,26,26);[_load addSubview:_spinner];
@@ -575,9 +561,8 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 
 namespace {
 struct DGReplyRow {
-    std::size_t item,root;
+    std::size_t item,depth;
     bool connectedAbove,connectedBelow;
-    unsigned branchAbove=0,branchBelow=0,branchStarts=0,branchEnds=0;
     bool operator==(const DGReplyRow &) const = default;
 };
 struct DGReplyState {
@@ -609,53 +594,24 @@ struct DGReplyState {
         rows.clear();
         rows.reserve(count);
         std::vector<bool> visited(count);
-        std::vector<std::size_t> pending;
+        std::vector<std::pair<std::size_t,std::size_t>> pending;
         const auto append=[&](std::size_t root){
             if(visited[root])return;
             const std::size_t start=rows.size();
-            pending.push_back(root);
+            pending.emplace_back(root,0);
             while(!pending.empty()){
-                const auto item=pending.back();
+                const auto [item,depth]=pending.back();
                 pending.pop_back();
                 if(visited[item])continue;
                 visited[item]=true;
-                rows.push_back({item,root,rows.size()>start,true});
-                pending.insert(pending.end(),children[item].rbegin(),children[item].rend());
+                rows.push_back({item,depth,rows.size()>start,true});
+                for(auto child=children[item].rbegin();child!=children[item].rend();++child)
+                    pending.emplace_back(*child,depth+1);
             }
             rows.back().connectedBelow=false;
         };
         for(auto root:roots)append(root);
         for(std::size_t index=0;index<count;++index)append(index);
-        std::vector<std::size_t> rowForItem(count);
-        for(std::size_t row=0;row<rows.size();++row)rowForItem[rows[row].item]=row;
-        struct Branch {std::size_t last=0;unsigned lane=0;};
-        std::array<Branch,4> active{};
-        std::vector<unsigned> branchForItem(count);
-        for(std::size_t row=0;row<rows.size();++row){
-            auto &current=rows[row];
-            for(auto &branch:active){
-                if(!branch.lane)continue;
-                current.branchAbove|=branch.lane;
-                if(branch.last==row)branch={};
-            }
-            const auto target=items.indexOf(items[current.item].replyToID);
-            if(target&&*target!=current.root&&rowForItem[*target]<row)current.branchEnds=branchForItem[*target];
-            if(current.item!=current.root&&!children[current.item].empty()){
-                auto &replies=children[current.item];
-                std::size_t last=row;
-                for(const auto child:replies)last=std::max(last,rowForItem[child]);
-                if(last>row){
-                    for(std::size_t lane=0;lane<active.size();++lane){
-                        if(active[lane].lane||(current.branchAbove&(1u<<lane)))continue;
-                        const unsigned bit=1u<<lane;
-                        active[lane]={last,bit};
-                        current.branchStarts=branchForItem[current.item]=bit;
-                        break;
-                    }
-                }
-            }
-            for(const auto &branch:active)current.branchBelow|=branch.lane;
-        }
         regrouped=previous.size()>rows.size()||!std::equal(previous.begin(),previous.end(),rows.begin());
     }
 }; }
@@ -770,9 +726,8 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     [super viewDidLoad];
     _rowHeights=[NSMutableDictionary dictionary];
     _backdrop=[DGImage new];_backdrop.contentMode=UIViewContentModeScaleAspectFill;_backdrop.clipsToBounds=YES;[_backdrop remote:self.coverURL?:@""];[self.view addSubview:_backdrop];
-    _backdropBlur=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];[self.view addSubview:_backdropBlur];_backdropShade=[UIView new];_backdropShade.backgroundColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
-        return [DGPageBackground() colorWithAlphaComponent:traits.userInterfaceStyle==UIUserInterfaceStyleDark?.28:1];
-    }];[self.view addSubview:_backdropShade];
+    _backdropBlur=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];[self.view addSubview:_backdropBlur];_backdropShade=[UIView new];[self updateAppearance];[self.view addSubview:_backdropShade];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateAppearance) name:@"DGAppearanceChanged" object:nil];
     self.view.backgroundColor=UIColor.clearColor; self.view.clipsToBounds=YES;
     self.view.layer.cornerRadius=30; self.view.layer.cornerCurve=kCACornerCurveContinuous;
     self.view.layer.maskedCorners=kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner;
@@ -826,6 +781,7 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     _table.contentInset=UIEdgeInsetsMake(0,0,MAX(12,self.view.safeAreaInsets.bottom),0);
     if(_previewOpen&&!_previewUserMoved&&!_table.dragging&&!_table.decelerating)[self restorePreviewPosition];
 }
+- (void)updateAppearance{_backdropShade.backgroundColor=DGCommentBackground();}
 - (void)close { if(self.closeAction)self.closeAction(); }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{if(![gesture isKindOfClass:UIPanGestureRecognizer.class])return YES;CGPoint velocity=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];return velocity.y>0&&velocity.y>fabs(velocity.x);}
 - (void)dragHandle:(UIPanGestureRecognizer *)gesture {
@@ -1257,9 +1213,8 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     const DGReplyRow *replyRow=indexPath.row>0?&state->rows[indexPath.row-1]:nullptr;
     const BOOL workAuthor=douglass::matchesAuthor(comment.authorID,comment.authorUID,_workAuthorID,_workAuthorUID);
     [cell display:comment nested:indexPath.row>0 expanded:state&&state->expanded loading:state&&state->loading&&!state->loaded workAuthor:workAuthor];
-    [cell setThreadConnectionAbove:replyRow&&replyRow->connectedAbove below:replyRow&&replyRow->connectedBelow];
-    [cell setReplyBranchAbove:replyRow?replyRow->branchAbove:0 below:replyRow?replyRow->branchBelow:0
-        starts:replyRow?replyRow->branchStarts:0 ends:replyRow?replyRow->branchEnds:0];
+    [cell setThreadConnectionAbove:replyRow&&replyRow->connectedAbove below:replyRow&&replyRow->connectedBelow
+        depth:replyRow?replyRow->depth:0];
     [cell displayMentions:DGCommentMentionLinks(comment)];
     cell.mentionAction=^(NSDictionary *mention){[weakSelf openMention:mention];};
     [cell sizeContentForWidth:tableView.bounds.size.width];

@@ -114,6 +114,14 @@ void DGMusicPlayQueue(NSArray<NSDictionary *> *music,NSInteger index,DGBridge *b
  session.queue=rows;session.queueBridge=bridge;if(session->core.index()<rows.count)[session playItem:rows[session->core.index()]];[session loadQueue];
 }
 void DGMusicPause(void){[DGMusicShared()pause];}
+BOOL DGMusicWantsPlayback(void){DGMusicSession *session=DGMusicShared();return session.player&&session->core.wants();}
+BOOL DGMusicToggleCurrent(NSString *identifier){
+ DGMusicSession *session=DGMusicShared();
+ if(!session.player||!DGMusicMatches(identifier))return NO;
+ if(DGMusicWantsPlayback())[session pause];
+ else [session playItem:session.music];
+ return YES;
+}
 void DGMusicStop(void){
  DGMusicSession *session=DGMusicShared();
  const BOOL existed=session.player!=nil;

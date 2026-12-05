@@ -58,32 +58,17 @@ bool HoldBoost::end() noexcept {
 }
 void RateChangeContinuity::reset() noexcept {
     deadline_=0;
-    behindSince_=-1;
-    recovered_=false;
 }
 void RateChangeContinuity::begin(double position,double now) noexcept {
     if(!std::isfinite(position)||position<0)return;
     const bool continuing=deadline_>now;
-    if(!continuing)recovered_=false;
     position_=continuing?std::max(position_,position):position;
-    behindSince_=-1;
     deadline_=now+.8;
 }
 double RateChangeContinuity::displayPosition(double position,double now) noexcept {
     if(deadline_<=now)return position;
     if(std::isfinite(position))position_=std::max(position_,position);
     return position_;
-}
-bool RateChangeContinuity::needsRecovery(double position,double now) noexcept {
-    if(recovered_||deadline_<=now||!std::isfinite(position)||position<0)return false;
-    if(position+.25>=position_){behindSince_=-1;return false;}
-    if(behindSince_<0||position>behindPosition_+.03){
-        behindSince_=now;behindPosition_=position;
-        return false;
-    }
-    if(now-behindSince_<.30)return false;
-    recovered_=true;
-    return true;
 }
 void PlaybackStartGate::reset() noexcept {
     ++ticket_;

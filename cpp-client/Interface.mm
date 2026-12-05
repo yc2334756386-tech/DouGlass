@@ -197,7 +197,8 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
 }
 - (void)appearanceChanged{
  if(!self.isViewLoaded)return;
- self.view.backgroundColor=_showingMessages?DGPageBackground():UIColor.blackColor;
+ if(_showingMessages)DGStyleSurface(self.view,NO,1);
+ else{DGUnstyleSurface(self.view);self.view.backgroundColor=UIColor.blackColor;}
  _workScene.hidden=_showingMessages;
  _bar.overrideUserInterfaceStyle=_showingMessages?UIUserInterfaceStyleUnspecified:UIUserInterfaceStyleDark;
  [self setNeedsStatusBarAppearanceUpdate];

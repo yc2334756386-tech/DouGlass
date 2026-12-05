@@ -1,17 +1,36 @@
 #import "DGCommon.h"
 #import "DGMedia.h"
+#import <objc/runtime.h>
+
+static char DGToastWindowKey;
 
 void DGToast(UIViewController *host, NSString *message) {
     if (!host || !message.length) return;
     dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *surface=host.viewIfLoaded;
+        UIWindow *window=surface.window;
+        if(!window)return;
+        UIView *previous=objc_getAssociatedObject(window,&DGToastWindowKey);
+        [previous.layer removeAllAnimations];
+        [previous removeFromSuperview];
         UILabel *label=Label(13,UIFontWeightMedium);label.text=message;label.numberOfLines=0;label.textAlignment=NSTextAlignmentCenter;
-        UIVisualEffectView *glass=Glass(18); [glass.contentView addSubview:label]; [host.view addSubview:glass];
+        UIVisualEffectView *glass=Glass(18);glass.userInteractionEnabled=NO;
+        objc_setAssociatedObject(window,&DGToastWindowKey,glass,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [glass.contentView addSubview:label];[surface addSubview:glass];
         CGFloat w=MIN(host.view.bounds.size.width-40,360);CGSize size=[label sizeThatFits:CGSizeMake(w-28,150)];
         CGFloat top=MAX(MAX(90,host.view.safeAreaInsets.top+76),DGFeedNotificationTop(host));
         glass.frame=CGRectMake((host.view.bounds.size.width-w)/2,top,w,size.height+28);
         label.frame=CGRectInset(glass.bounds,14,14);glass.alpha=0;
         [UIView animateWithDuration:0.2 animations:^{glass.alpha=1;}];
-        [UIView animateWithDuration:0.25 delay:2.8 options:0 animations:^{glass.alpha=0;} completion:^(BOOL done){[glass removeFromSuperview];}];
+        __weak UIWindow *owner=window;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2800*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            if(!owner||objc_getAssociatedObject(owner,&DGToastWindowKey)!=glass)return;
+            [UIView animateWithDuration:.25 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{glass.alpha=0;} completion:^(BOOL done){
+                if(owner&&objc_getAssociatedObject(owner,&DGToastWindowKey)==glass)
+                    objc_setAssociatedObject(owner,&DGToastWindowKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                [glass removeFromSuperview];
+            }];
+        });
         UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,message);
     });
 }

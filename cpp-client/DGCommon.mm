@@ -168,7 +168,7 @@ void DGHaptic(void){dispatch_async(dispatch_get_main_queue(),^{static CFTimeInte
  WKWebView *_web;NSString *_baseline;BOOL _closing,_saving;NSTimer *_poll;
 }
 - (void)viewDidLoad {
- [super viewDidLoad];self.title=@"抖音账号登录";self.view.backgroundColor=DGPageBackground();
+ [super viewDidLoad];self.title=@"抖音账号登录";DGStyleSurface(self.view,NO,1);
  self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(cancel)];
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"完成" style:UIBarButtonItemStyleDone target:self action:@selector(done)];
  WKWebViewConfiguration *configuration=[WKWebViewConfiguration new];DGSessionConfigure(configuration);configuration.allowsInlineMediaPlayback=YES;configuration.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeAll;
