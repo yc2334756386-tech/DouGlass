@@ -3,7 +3,6 @@
 #import "DGFeedCache.h"
 #import <CommonCrypto/CommonDigest.h>
 #include "ListPolicy.hpp"
-#include "CachePolicy.hpp"
 
 namespace {
 constexpr NSUInteger EntryLimit=768*1024;
@@ -18,7 +17,7 @@ NSDictionary *DGReadInboxCache(NSString *key){
  NSString *name=CacheKey(key);if(!name)return @{};NSDictionary *saved=[Memory()objectForKey:name];
  if(!saved){NSNumber *size=nil;[File(name)getResourceValue:&size forKey:NSURLFileSizeKey error:nil];if(!size||size.unsignedIntegerValue>EntryLimit)return @{};NSData *data=[NSData dataWithContentsOfURL:File(name)];id value=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;if(![value isKindOfClass:NSDictionary.class])return @{};saved=value;[Memory()setObject:saved forKey:name cost:data.length];}
  if(![saved[@"time"]isKindOfClass:NSNumber.class]||![saved[@"payload"]isKindOfClass:NSDictionary.class])return @{};
- return douglass::snapshotIsFresh([saved[@"time"] doubleValue],NSDate.date.timeIntervalSince1970,86400)?saved[@"payload"]:@{};
+ return saved[@"payload"];
 }
 void DGWriteInboxCache(NSString *key,NSDictionary *payload){
  NSString *name=CacheKey(key);if(!name||!payload)return;NSDictionary *saved=@{@"time":@(NSDate.date.timeIntervalSince1970),@"payload":payload};NSData *data=[NSJSONSerialization dataWithJSONObject:saved options:0 error:nil];if(!data.length||data.length>EntryLimit)return;[Memory()setObject:saved forKey:name cost:data.length];
@@ -53,7 +52,7 @@ void DGInboxMarkNoticesRead(NSInteger group){
  NSMutableDictionary *state=[DGReadInboxCache(@"notice-badges")mutableCopy];
  NSMutableDictionary *values=[state[@"counts"]isKindOfClass:NSDictionary.class]?[state[@"counts"]mutableCopy]:[NSMutableDictionary dictionary];
  NSMutableDictionary *mask=[state[@"mask"]isKindOfClass:NSDictionary.class]?[state[@"mask"]mutableCopy]:[NSMutableDictionary dictionary];
- NSArray *groups=group==700?@[@700,@2,@3,@6,@401]:@[@(group)];
+ NSArray *groups=group==700?@[@700,@2,@3,@6]:@[@(group)];
  for(NSNumber *value in groups){NSString *key=value.stringValue;mask[key]=@(NSDate.date.timeIntervalSince1970+30);values[key]=@0;}
  state[@"counts"]=values;state[@"mask"]=mask;DGWriteInboxCache(@"notice-badges",state);[NSNotificationCenter.defaultCenter postNotificationName:@"DGInboxUnreadChanged" object:nil];
 }
@@ -63,6 +62,25 @@ BOOL DGInboxCategoryUnread(BOOL followers){
  if(followers)return count(@"401")>0;
  if(counts[@"2"]||counts[@"3"]||counts[@"6"])return count(@"2")>0||count(@"3")>0||count(@"6")>0;
  return count(@"700")>count(@"401");
+}
+BOOL DGInboxConversationUnread(NSDictionary *row){
+ NSString *badge=Text(String(row[@"badge"]));
+ return [row[@"unread"]boolValue]||Number(row[@"unreadCount"])>0||(badge.length&&![badge isEqualToString:@"0"]);
+}
+BOOL DGInboxHasUnread(void){
+ if(DGInboxCategoryUnread(YES)||DGInboxCategoryUnread(NO))return YES;
+ for(NSDictionary *row in Array(DGReadInboxCache(@"conversations")[@"items"]))
+  if(DGInboxConversationUnread(row))return YES;
+ return NO;
+}
+BOOL DGInboxBadgesEnabled(void){
+ id value=[NSUserDefaults.standardUserDefaults objectForKey:@"douglass.inbox.badges"];
+ return !value||[value boolValue];
+}
+NSTimeInterval DGInboxSyncInterval(void){
+ NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+ const NSInteger saved=[defaults integerForKey:@"douglass.inbox.minutes"];
+ return 60*(saved>0?MIN(saved,60):10);
 }
 void DGInboxMarkConversationRead(NSString *identifier){
  if(!identifier.length)return;NSMutableArray *rows=[Array(DGReadInboxCache(@"conversations")[@"items"])mutableCopy];

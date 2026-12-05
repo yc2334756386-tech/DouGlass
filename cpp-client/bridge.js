@@ -317,7 +317,7 @@
         return Object.assign(result,{lookup:'mobile'});
       }
       if(operation==='feed'){
-        const data=await get('/aweme/v1/web/tab/feed/',{count:'10',refresh_index:String(params.refresh||1),video_type_select:'1',aweme_pc_rec_raw_data:JSON.stringify({is_client:false,ff_danmaku_status:0,danmaku_switch_status:0}),globalwid:'',pull_type:Number(params.refresh||1)<3?'0':'2',min_window:'0',free_right:'0',ug_source:'',creative_id:''});
+        const data=await get('/aweme/v1/web/tab/feed/',{count:'10',refresh_index:String(params.refresh||1),video_type_select:'1',aweme_pc_rec_raw_data:JSON.stringify({is_client:false,ff_danmaku_status:0,danmaku_switch_status:0}),globalwid:'',pull_type:params.manual||Number(params.refresh||1)>=3?'2':'0',min_window:'0',free_right:'0',ug_source:'',creative_id:''});
         if(!Array.isArray(data.aweme_list))throw new Error('推荐接口没有返回作品，请稍后刷新；当前登录信息会保留');
         return page(data,data.aweme_list,data.cursor||params.refresh||'0',data.has_more==null?true:data.has_more);
       }
@@ -389,7 +389,7 @@
       }
       if(operation==='noticeCounts'){const data=await get('/aweme/v1/web/notice/count/',{is_new_notice:'1',need_social_count:'1'});const list=data.notice_count||data.notice_count_list;if(!Array.isArray(list))throw new Error('平台未返回未读消息状态');return {items:list.map(value=>({group:Number(value.group??value.notice_group??0),count:Number(value.count||0)}))};}
       if(operation==='notices'){
-        const data=await get('/aweme/v1/web/notice/',{is_new_notice:'1',is_mark_read:params.markRead?'1':'0',count:'20',notice_group:String(params.group||700),min_time:'0',max_time:cursor});
+        const data=await get('/aweme/v1/web/notice/',{is_new_notice:'1',is_mark_read:params.markRead?'1':'0',count:'20',notice_group:String(params.group||700),min_time:String(params.since||0),max_time:cursor});
         const stable=value=>{const text=id(value);return /^\d+$/.test(text)&&text!=='0'?text:'';};
         const items=(data.notice_list_v2||data.notice_list||[]).map(notice=>{
           const type=Number(notice.type||0),general=notice.general_notice||{},thread=notice.comment||{},digg=notice.digg||{},follow=notice.follow||{},at=notice.at||{},interactive=notice.interactive_notice||{};

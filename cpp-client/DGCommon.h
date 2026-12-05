@@ -131,13 +131,8 @@ static inline UIVisualEffectView *Glass(CGFloat radius) {
     return view;
 }
 static inline UIVisualEffectView *DGGlassCard(CGFloat radius) {
-    UIVisualEffect *effect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
-    if(@available(iOS 26.0,*)){
-        UIGlassEffect *glass=[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
-        glass.tintColor=[DGCardBackground() colorWithAlphaComponent:.72];
-        effect=glass;
-    }
-    UIVisualEffectView *view=[[UIVisualEffectView alloc]initWithEffect:effect];
+    UIVisualEffectView *view=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+    view.contentView.backgroundColor=[DGCardBackground() colorWithAlphaComponent:.90];
     view.layer.cornerRadius=radius;
     view.layer.cornerCurve=kCACornerCurveContinuous;
     view.clipsToBounds=YES;
@@ -238,6 +233,7 @@ void DGRefreshEmbeddedMessages(UIViewController *page);
 
 
 void DGSetEmbeddedMessagesVisible(UIViewController *page,BOOL visible);
+void DGSetEmbeddedMessagesActive(UIViewController *page,UIView *host,BOOL active);
 
 NSArray *DGNormalizeWebItems(id items);
 NSDictionary *DGNormalizeWebPerson(NSDictionary *person);

@@ -923,7 +923,8 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  if(!_core.allows(douglass::PlayerTask::tick,observed))return;double seconds=CMTimeGetSeconds(time),duration=CMTimeGetSeconds(_player.currentItem.duration);
  const double now=CACurrentMediaTime();
  if(_core.state().active&&!_core.state().paused&&!_core.state().dragging&&!_core.state().seeking&&
-    !douglass::playbackAtEnd(_core.continuity.checkpoint(),duration)&&_core.continuity.needsRecovery(seconds,now)){
+    !douglass::playbackAtEnd(_core.continuity.checkpoint(),duration)&&
+    _core.continuity.needsRecovery(observed.seconds,now)){
   const double resumeAt=_core.continuity.checkpoint();
   if(DGDiagnosticEnabled())
    DGDiagnostic(@"playback.boost.position_recovery",[NSString stringWithFormat:@"from=%.3f resume_at=%.3f",seconds,resumeAt]);
@@ -1133,7 +1134,11 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  if(action==douglass::RateAction::blocked)return;
  if(action==douglass::RateAction::unchanged){[_holdDiagnostics event:@"skipped" detail:@"reason=rate_already_set"];return;}
  if(action==douglass::RateAction::start)[self playCurrentVideo];
- else{[_holdDiagnostics commandRate:desired path:@"set_rate"];_player.rate=desired;[_holdDiagnostics commandReturned];}
+ else {
+  [_holdDiagnostics commandRate:desired path:@"play_immediately"];
+  [_player playImmediatelyAtRate:desired];
+  [_holdDiagnostics commandReturned];
+ }
  if(resumePaused){
   DGFreezeLayer(_musicAvatar.layer,NO);
   [_ambient active:!_core.state().backgroundMode&&!_core.state().appInactive&&!_core.state().pagingMotion];

@@ -8,4 +8,8 @@ void DGReloadInboxRows(UITableView *table,NSArray *previous,NSArray *next);
 void DGInboxUpdateNoticeCounts(NSArray *counts);
 void DGInboxMarkNoticesRead(NSInteger group);
 BOOL DGInboxCategoryUnread(BOOL followers);
+BOOL DGInboxHasUnread(void);
+BOOL DGInboxConversationUnread(NSDictionary *row);
+BOOL DGInboxBadgesEnabled(void);
+NSTimeInterval DGInboxSyncInterval(void);
 void DGInboxMarkConversationRead(NSString *identifier);

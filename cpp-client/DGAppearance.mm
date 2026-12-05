@@ -11,7 +11,7 @@ UIColor *DGPageBackground(void) {
  static dispatch_once_t once;
  dispatch_once(&once,^{color=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
   if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return UIColor.systemBackgroundColor;
-  return [UIColor colorWithRed:.920 green:.923 blue:.933 alpha:1];
+  return [UIColor colorWithRed:.827 green:.837 blue:.853 alpha:1];
  }];});
  return color;
 }
@@ -20,19 +20,29 @@ UIColor *DGCardBackground(void) {
  static dispatch_once_t once;
  dispatch_once(&once,^{color=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
   if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return [UIColor colorWithWhite:.12 alpha:1];
-  return [UIColor colorWithRed:.949 green:.950 blue:.956 alpha:1];
+  return [UIColor colorWithRed:.873 green:.881 blue:.893 alpha:1];
  }];});
  return color;
 }
-static void DGUpdateStatusAppearance(UIViewController *controller){
- if(!controller)return;[controller setNeedsStatusBarAppearanceUpdate];
- for(UIViewController *child in controller.childViewControllers)DGUpdateStatusAppearance(child);
- DGUpdateStatusAppearance(controller.presentedViewController);
-}
 void DGApplyAppearance(void) {
- for(UIScene *scene in UIApplication.sharedApplication.connectedScenes){
-  if(![scene isKindOfClass:UIWindowScene.class])continue;
-  for(UIWindow *window in ((UIWindowScene *)scene).windows){window.overrideUserInterfaceStyle=DGPreferredStyle();window.backgroundColor=DGPageBackground();DGUpdateStatusAppearance(window.rootViewController);}
- }
- [NSNotificationCenter.defaultCenter postNotificationName:@"DGAppearanceChanged" object:nil];
+ static BOOL pending=NO;
+ if(pending)return;
+ pending=YES;
+ dispatch_async(dispatch_get_main_queue(),^{
+  pending=NO;
+  const UIUserInterfaceStyle style=DGPreferredStyle();
+  [UIView performWithoutAnimation:^{
+   for(UIScene *scene in UIApplication.sharedApplication.connectedScenes){
+    if(![scene isKindOfClass:UIWindowScene.class])continue;
+    for(UIWindow *window in ((UIWindowScene *)scene).windows){
+     UIViewController *root=window.rootViewController;
+     if(!root||window.overrideUserInterfaceStyle==style)continue;
+     window.overrideUserInterfaceStyle=style;
+     [root setNeedsStatusBarAppearanceUpdate];
+     [root.presentedViewController setNeedsStatusBarAppearanceUpdate];
+    }
+   }
+   [NSNotificationCenter.defaultCenter postNotificationName:@"DGAppearanceChanged" object:nil];
+  }];
+ });
 }
