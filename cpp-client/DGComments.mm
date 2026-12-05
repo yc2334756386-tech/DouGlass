@@ -327,7 +327,10 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
         _media=[UIStackView new]; _media.axis=UILayoutConstraintAxisVertical; _media.alignment=UIStackViewAlignmentLeading; _media.spacing=8;
         _reply=[UIButton buttonWithType:UIButtonTypeSystem]; _reply.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft;
         _reply.titleLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-        _reply.tintColor=[UIColor colorWithRed:.70 green:.91 blue:.94 alpha:1];
+        _reply.tintColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
+            if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return [UIColor colorWithRed:.70 green:.91 blue:.94 alpha:1];
+            return [UIColor colorWithRed:.15 green:.33 blue:.42 alpha:1];
+        }];
         [_reply addTarget:self action:@selector(replies) forControlEvents:UIControlEventTouchUpInside];
         _replySpinner=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
         _replySpinner.color=_reply.tintColor;
@@ -705,7 +708,7 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     _rowHeights=[NSMutableDictionary dictionary];
     _backdrop=[DGImage new];_backdrop.contentMode=UIViewContentModeScaleAspectFill;_backdrop.clipsToBounds=YES;[_backdrop remote:self.coverURL?:@""];[self.view addSubview:_backdrop];
     _backdropBlur=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];[self.view addSubview:_backdropBlur];_backdropShade=[UIView new];_backdropShade.backgroundColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
-        return [DGPageBackground() colorWithAlphaComponent:traits.userInterfaceStyle==UIUserInterfaceStyleDark?.28:.82];
+        return [DGPageBackground() colorWithAlphaComponent:traits.userInterfaceStyle==UIUserInterfaceStyleDark?.28:1];
     }];[self.view addSubview:_backdropShade];
     self.view.backgroundColor=UIColor.clearColor; self.view.clipsToBounds=YES;
     self.view.layer.cornerRadius=30; self.view.layer.cornerCurve=kCACornerCurveContinuous;

@@ -24,6 +24,15 @@ UIColor *DGCardBackground(void) {
  }];});
  return color;
 }
+UIColor *DGSelectedControlBackground(void) {
+ static UIColor *color;
+ static dispatch_once_t once;
+ dispatch_once(&once,^{color=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
+  if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return [UIColor colorWithWhite:.48 alpha:.88];
+  return [DGCardBackground() resolvedColorWithTraitCollection:traits];
+ }];});
+ return color;
+}
 void DGApplyAppearance(void) {
  static BOOL pending=NO;
  if(pending)return;

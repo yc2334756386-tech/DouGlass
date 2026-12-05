@@ -32,6 +32,7 @@ UIViewController *DGMakeFeedController(void);
 @end
 @implementation DGApplication
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    [UISegmentedControl appearance].selectedSegmentTintColor=DGSelectedControlBackground();
     NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
     if(![prefs boolForKey:@"douglass.migration.v07refit"]){
         NSArray *oldPoints=[prefs arrayForKey:@"douglass.animation.points"];

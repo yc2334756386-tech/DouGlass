@@ -1133,10 +1133,10 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  const auto action=_core.changeRate([self playbackObservation],resumePaused,CACurrentMediaTime());
  if(action==douglass::RateAction::blocked)return;
  if(action==douglass::RateAction::unchanged){[_holdDiagnostics event:@"skipped" detail:@"reason=rate_already_set"];return;}
- if(action==douglass::RateAction::start)[self playCurrentVideo];
+ if(action==douglass::RateAction::start||_player.timeControlStatus!=AVPlayerTimeControlStatusPlaying)[self playCurrentVideo];
  else {
-  [_holdDiagnostics commandRate:desired path:@"play_immediately"];
-  [_player playImmediatelyAtRate:desired];
+  [_holdDiagnostics commandRate:desired path:@"current_timebase"];
+  [_player setRate:(float)desired time:kCMTimeInvalid atHostTime:kCMTimeInvalid];
   [_holdDiagnostics commandReturned];
  }
  if(resumePaused){
