@@ -14,8 +14,11 @@
 @property(nonatomic,strong) NSDictionary *work;
 @property(nonatomic) BOOL actions;
 @property(nonatomic,copy) void (^saveFrameAction)(void);
+@property(nonatomic,copy) dispatch_block_t loginAction;
+@property(nonatomic,copy) NSDictionary *account;
 - (UIView *)transitionPanel;
 - (CGPoint)transitionOrigin;
+- (BOOL)hasAccount;
 @end
 @interface DGOptionsPresentation:UIPresentationController
 @end
@@ -45,7 +48,7 @@ static NSDictionary *Action(NSString *title,NSString *action,NSString *detail){r
 @end
 @implementation DGSettingControlCell
 - (instancetype)initWithTitle:(NSString *)title detail:(NSString *)detail control:(UIView *)control{
- if((self=[super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil])){self.selectionStyle=UITableViewCellSelectionStyleNone;self.backgroundColor=[UIColor.systemBackgroundColor colorWithAlphaComponent:.44];self.heading=Label(15,UIFontWeightMedium);UILabel *subtitle=Label(11,UIFontWeightRegular);subtitle.textColor=UIColor.secondaryLabelColor;subtitle.numberOfLines=2;subtitle.text=detail;subtitle.hidden=!detail.length;self.heading.text=title;UIStackView *stack=[[UIStackView alloc]initWithArrangedSubviews:@[self.heading,subtitle,control]];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=8;stack.translatesAutoresizingMaskIntoConstraints=NO;[self.contentView addSubview:stack];[NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],[stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],[stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],[stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],[control.heightAnchor constraintEqualToConstant:32]]];}return self;
+ if((self=[super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil])){self.selectionStyle=UITableViewCellSelectionStyleNone;self.backgroundColor=[DGCardBackground() colorWithAlphaComponent:.88];self.heading=Label(15,UIFontWeightMedium);UILabel *subtitle=Label(11,UIFontWeightRegular);subtitle.textColor=UIColor.secondaryLabelColor;subtitle.numberOfLines=2;subtitle.text=detail;subtitle.hidden=!detail.length;self.heading.text=title;UIStackView *stack=[[UIStackView alloc]initWithArrangedSubviews:@[self.heading,subtitle,control]];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=8;stack.translatesAutoresizingMaskIntoConstraints=NO;[self.contentView addSubview:stack];[NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],[stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],[stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],[stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],[control.heightAnchor constraintEqualToConstant:32]]];}return self;
 }
 @end
 enum class DGWorkAction : NSInteger {
@@ -66,6 +69,17 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
 - (void)dealloc{[_refreshStatusTimer invalidate];[NSNotificationCenter.defaultCenter removeObserver:self];}
 - (void)viewDidAppear:(BOOL)animated{
  [super viewDidAppear:animated];if(self.actions)return;
+ if(!self.account||DGSessionMayBeSignedIn()!=[self.account[@"loggedIn"] boolValue]){
+  const BOOL wasLoggedIn=[self hasAccount];
+  __weak DGOptions *weak=self;
+  [self.bridge request:@"profile" parameters:@{} completion:^(NSDictionary *profile,NSString *error){
+   DGOptions *options=weak;
+   if(!options||error||!profile)return;
+   options.account=profile;
+   if(wasLoggedIn!=[options hasAccount])
+    [options->_table reloadSections:[NSIndexSet indexSetWithIndex:[options rows].count-1] withRowAnimation:UITableViewRowAnimationNone];
+  }];
+ }
  [NSNotificationCenter.defaultCenter removeObserver:self name:DGRefreshPiPStatusChanged object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshRateDetail) name:DGRefreshPiPStatusChanged object:nil];
  [_refreshStatusTimer invalidate];__weak DGOptions *weak=self;_refreshStatusTimer=[NSTimer timerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){[weak refreshRateDetail];}];[NSRunLoop.mainRunLoop addTimer:_refreshStatusTimer forMode:NSRunLoopCommonModes];[self refreshRateDetail];
 }
@@ -77,21 +91,23 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
  for(UITableViewCell *cell in _table.visibleCells)if([cell.accessoryView isKindOfClass:UISwitch.class]&&[cell.accessoryView.accessibilityIdentifier isEqualToString:@"douglass.force120"]){NSString *text=DGRefreshRateStatus();if(![cell.detailTextLabel.text isEqualToString:text])cell.detailTextLabel.text=text;}
 }
 - (UIView *)transitionPanel{return _glass;}
+- (BOOL)hasAccount {
+ return self.account?[self.account[@"loggedIn"] boolValue]:DGSessionMayBeSignedIn();
+}
 - (CGPoint)transitionOrigin{NSValue *origin=self.work[@"menuOrigin"];return [origin isKindOfClass:NSValue.class]?origin.CGPointValue:CGPointMake(self.view.bounds.size.width-42,self.view.bounds.size.height-100);}
 - (id<UIViewControllerAnimatedTransitioning>)animationControllerForPresentedController:(UIViewController *)presented presentingController:(UIViewController *)presenting sourceController:(UIViewController *)source{DGOptionsAnimator *animation=[DGOptionsAnimator new];animation.presenting=YES;return animation;}
 - (id<UIViewControllerAnimatedTransitioning>)animationControllerForDismissedController:(UIViewController *)dismissed{return [DGOptionsAnimator new];}
 - (UIPresentationController *)presentationControllerForPresentedViewController:(UIViewController *)presented presentingViewController:(UIViewController *)presenting sourceViewController:(UIViewController *)source{return [[DGOptionsPresentation alloc]initWithPresentedViewController:presented presentingViewController:presenting];}
-- (void)viewDidLoad{[super viewDidLoad];if(self.actions)_workActions=DGWorkActions(Array(self.work[@"images"]).count,!String(self.work[@"selectedMotion"]).empty());self.view.backgroundColor=UIColor.clearColor;UIButton *dismiss=[UIButton buttonWithType:UIButtonTypeCustom];dismiss.frame=self.view.bounds;dismiss.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[dismiss addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];[self.view addSubview:dismiss];_glass=Glass(28);[self.view addSubview:_glass];_title=Label(21,UIFontWeightSemibold);_title.text=self.actions?@"作品操作":@"更多设置";[_glass.contentView addSubview:_title];_close=Symbol(@"xmark.circle.fill",self,@selector(close));[_glass.contentView addSubview:_close];_table=[[UITableView alloc]initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];_table.backgroundColor=UIColor.clearColor;_table.dataSource=self;_table.delegate=self;[_glass.contentView addSubview:_table];}
+- (void)viewDidLoad{[super viewDidLoad];if(self.actions)_workActions=DGWorkActions(Array(self.work[@"images"]).count,!String(self.work[@"selectedMotion"]).empty());self.view.backgroundColor=UIColor.clearColor;UIButton *dismiss=[UIButton buttonWithType:UIButtonTypeCustom];dismiss.frame=self.view.bounds;dismiss.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[dismiss addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];[self.view addSubview:dismiss];_glass=DGGlassCard(28);[self.view addSubview:_glass];_title=Label(21,UIFontWeightSemibold);_title.text=self.actions?@"作品操作":@"更多设置";[_glass.contentView addSubview:_title];_close=Symbol(@"xmark.circle.fill",self,@selector(close));[_glass.contentView addSubview:_close];_table=[[UITableView alloc]initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];_table.backgroundColor=UIColor.clearColor;_table.dataSource=self;_table.delegate=self;[_glass.contentView addSubview:_table];}
 - (NSArray *)rows{if(!_rows)_rows=@[
  @[Switch(@"过滤广告",@"douglass.filter.ads",@"",NO),Switch(@"过滤直播间",@"douglass.filter.live",@"",YES)],
  @[Switch(@"显示弹幕",@"douglass.danmaku",@"",YES),Segments(@"弹幕范围",@"douglass.danmaku.range",@[@"小范围",@"中范围",@"大范围"],0,@"最大延伸至横屏视频上方"),Range(@"弹幕大小",@"douglass.danmaku.size",12,28,14,1,@""),Segments(@"弹幕颜色",@"douglass.danmaku.color",@[@"白",@"黄",@"粉",@"蓝",@"绿"],0,@""),Action(@"自定义 RGB 颜色",@"rgb",@"填写 R、G、B，范围 0～255"),Switch(@"弹幕实时变色",@"douglass.danmaku.adaptive",@"较大局部平滑变色，黑字无背景模糊",NO),Switch(@"弹幕阴影",@"douglass.danmaku.shadow",@"",YES),Action(@"字体替换",@"font",@"选择系统字体或导入字体文件")],
  @[Switch(@"撑满画面",@"douglass.fillPortrait",@"仅对竖屏视频生效",NO),Range(@"撑满触发门槛",@"douglass.fillThreshold",0,100,72,1,@"原比例画面占播放区域达到此百分比才撑满"),Switch(@"一键清屏",@"douglass.clean.knob",@"显示可拖动的玻璃旋钮，点按清屏或恢复",NO),Segments(@"实时环境光",@"douglass.ambient",@[@"亮",@"中",@"暗",@"很暗",@"关"],1,@""),Switch(@"优化画质",@"douglass.quality",@"优先高清片源，切换时可能短暂缓冲",NO),Switch(@"提高帧率",@"douglass.highFPS",@"优先平台实际提供的高帧率片源",NO)],
  @[Switch(@"后台音频播放",@"douglass.backgroundAudio",@"退到后台只播放声音，返回后接续画面",NO),Switch(@"画中画",@"douglass.pip",@"关闭后台音频后，可在支持的设备上自动开启",NO),Switch(@"自动上滑",@"douglass.autoScroll",@"视频播完后播放下一条，评论打开时循环当前视频",NO),Range(@"加速到的最高倍速",@"douglass.holdMaximum",2,4,3,.1,@"识别长按即开始平滑加速，上滑可选更高档位"),Segments(@"变速声音",DGVideoPitchModeKey,@[@"保持音调",@"流畅优先"],0,@"下次载入视频生效。流畅优先时，音调随倍速变化。")],
- @[Switch(@"用清屏替换更多按钮",DGCleanShortcutKey,@"点按清屏或恢复，长按打开更多设置",NO),Action(@"全局动画曲线与速率",@"animation",@"拖动控制点或填写贝塞尔曲线数值"),Switch(@"强制 120Hz",@"douglass.force120",@"微型 VideoCall PiP 持续更新，关闭恢复系统策略；系统仍可限频",NO)],
+ @[Switch(@"用清屏替换更多按钮",DGCleanShortcutKey,@"点按清屏或恢复，长按打开更多设置",NO),Action(@"全局动画曲线与速率",@"animation",@"拖动控制点或填写贝塞尔曲线数值"),Switch(@"强制 120Hz",@"douglass.force120",@"关闭时界面最高请求 80Hz",NO)],
  @[Segments(@"外观",@"douglass.appearance",@[@"深色",@"浅色",@"自动"],0,@"自动跟随手机的深色模式")],
- @[Switch(@"启用日志",@"douglass.diagnostics",@"记录应用运行、内存和长按变速诊断",NO),Action(@"查看日志",@"logsView",@"在应用内查看最近记录"),Action(@"导出日志",@"logsExport",@"通过系统分享面板保存到文件"),Action(@"清空日志目录",@"logsClear",@"")],
- @[Action(@"退出当前账号",@"logout",@"")]
- ];return _rows;}
+ @[Switch(@"启用日志",@"douglass.diagnostics",@"记录应用运行、内存和长按变速诊断",NO),Action(@"查看日志",@"logsView",@"在应用内查看最近记录"),Action(@"导出日志",@"logsExport",@"通过系统分享面板保存到文件"),Action(@"清空日志目录",@"logsClear",@"")]
+ ];return [_rows arrayByAddingObject:@[[self hasAccount]?Action(@"退出当前账号",@"logout",@""):Action(@"登录账号",@"login",@"")]];}
 - (void)viewDidLayoutSubviews{[super viewDidLayoutSubviews];CGFloat h=self.view.bounds.size.height,panel=self.actions?MIN(h*.68,460):h*.82;_glass.bounds=CGRectMake(0,0,self.view.bounds.size.width,panel);_glass.center=CGPointMake(self.view.bounds.size.width/2,h-panel/2);_title.frame=CGRectMake(24,18,self.view.bounds.size.width-92,34);_close.frame=CGRectMake(self.view.bounds.size.width-62,12,44,44);_table.frame=CGRectMake(0,60,self.view.bounds.size.width,panel-60);_table.contentInset=UIEdgeInsetsMake(0,0,self.view.safeAreaInsets.bottom,0);}
 - (void)viewDidDisappear:(BOOL)animated{[super viewDidDisappear:animated];[NSNotificationCenter.defaultCenter postNotificationName:@"DGResumePlayback" object:nil];}
 - (void)close{[self dismissViewControllerAnimated:YES completion:nil];}
@@ -108,7 +124,7 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path{
  if(self.actions){
   UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-  cell.backgroundColor=[UIColor.systemBackgroundColor colorWithAlphaComponent:.44];
+  cell.backgroundColor=[DGCardBackground() colorWithAlphaComponent:.88];
   NSUInteger imageCount=Array(self.work[@"images"]).count;
   const NSUInteger action=static_cast<NSUInteger>(_workActions[path.row]);
   NSString *currentTitle=imageCount?(String(self.work[@"selectedMotion"]).empty()?@"保存当前图片":@"保存实况"):@"保存视频";
@@ -120,7 +136,7 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
  NSDictionary *row=[self rows][path.section][path.row];NSString *type=row[@"type"],*key=row[@"key"];id saved=key?[NSUserDefaults.standardUserDefaults objectForKey:key]:nil;double value=[saved?:row[@"default"] doubleValue];
  if([type isEqualToString:@"range"]){UISlider *slider=[UISlider new];slider.accessibilityIdentifier=key;slider.minimumValue=[row[@"min"]floatValue];slider.maximumValue=[row[@"max"]floatValue];slider.value=value;[slider addTarget:self action:@selector(rangeChanged:) forControlEvents:UIControlEventValueChanged];return [[DGSettingControlCell alloc]initWithTitle:[self rangeTitle:row value:value] detail:row[@"detail"] control:slider];}
  if([type isEqualToString:@"segments"]){UISegmentedControl *segments=[[UISegmentedControl alloc]initWithItems:row[@"items"]];segments.accessibilityIdentifier=key;segments.selectedSegmentIndex=MIN((NSInteger)Array(row[@"items"]).count-1,MAX(0,(NSInteger)value));[segments addTarget:self action:@selector(segmentsChanged:) forControlEvents:UIControlEventValueChanged];return [[DGSettingControlCell alloc]initWithTitle:row[@"title"] detail:row[@"detail"] control:segments];}
- UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];cell.backgroundColor=[UIColor.systemBackgroundColor colorWithAlphaComponent:.44];cell.textLabel.text=row[@"title"];cell.textLabel.font=[UIFont systemFontOfSize:15];cell.detailTextLabel.text=row[@"detail"];cell.detailTextLabel.numberOfLines=2;cell.detailTextLabel.font=[UIFont systemFontOfSize:11];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
+ UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];cell.backgroundColor=[DGCardBackground() colorWithAlphaComponent:.88];cell.textLabel.text=row[@"title"];cell.textLabel.font=[UIFont systemFontOfSize:15];cell.detailTextLabel.text=row[@"detail"];cell.detailTextLabel.numberOfLines=2;cell.detailTextLabel.font=[UIFont systemFontOfSize:11];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
  if([type isEqualToString:@"switch"]){UISwitch *toggle=[UISwitch new];toggle.accessibilityIdentifier=key;toggle.on=value!=0;if([key isEqualToString:@"douglass.pip"]&&![AVPictureInPictureController isPictureInPictureSupported]){toggle.enabled=NO;toggle.on=NO;cell.detailTextLabel.text=@"此设备不支持画中画";}if([key isEqualToString:@"douglass.force120"]){toggle.enabled=(self.view.window.windowScene.screen?:UIScreen.mainScreen).maximumFramesPerSecond>=120;cell.detailTextLabel.text=DGRefreshRateStatus();}[toggle addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;cell.selectionStyle=UITableViewCellSelectionStyleNone;}else{cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;if([row[@"action"]isEqualToString:@"logout"])cell.textLabel.textColor=UIColor.systemRedColor;if([row[@"action"]isEqualToString:@"font"]){NSString *font=[NSUserDefaults.standardUserDefaults stringForKey:@"douglass.danmaku.fontName"];if(font.length)cell.detailTextLabel.text=font;}}return cell;
 }
 - (void)notifyKey:(NSString *)key{if([key isEqualToString:DGVideoPitchModeKey])return;if([key isEqualToString:@"douglass.appearance"]){DGApplyAppearance();return;}if([key isEqualToString:@"douglass.diagnostics"]){DGDiagnosticEnable([NSUserDefaults.standardUserDefaults boolForKey:key]);return;}if([key isEqualToString:@"douglass.force120"]){DGRefreshRateApply();return;}NSString *notification=[key hasPrefix:@"douglass.filter."]?@"DGFiltersChanged":([key isEqualToString:@"douglass.quality"]||[key isEqualToString:@"douglass.highFPS"])?@"DGPlaybackQualityChanged":@"DouGlassSettingsChanged";[NSNotificationCenter.defaultCenter postNotificationName:notification object:nil];}
@@ -198,11 +214,22 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
  if([action isEqualToString:@"logsExport"]){[self finish:^(UIViewController *host){DGDiagnosticExport(host);}];return;}
  if([action isEqualToString:@"logsClear"]){DGDiagnosticClear(self);return;}
  if([action isEqualToString:@"rgb"])[self rgb];
+ if([action isEqualToString:@"login"]){
+  if([self hasAccount])return;
+  dispatch_block_t login=self.loginAction;
+  [self finish:^(UIViewController *host){if(login)login();}];
+  return;
+ }
  if([action isEqualToString:@"animation"]){[self finish:^(UIViewController *host){DGNavigationController *nav=[[DGNavigationController alloc]initWithRootViewController:DGMakeAnimationSettings()];DGConfigurePageTransition(nav);[host presentViewController:nav animated:YES completion:nil];}];}
  if([action isEqualToString:@"logout"]){DGBridge *bridge=self.bridge;[self finish:^(UIViewController *host){UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"退出当前账号？" message:@"这会清除本机保存的当前登录信息" preferredStyle:UIAlertControllerStyleAlert];[alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];[alert addAction:[UIAlertAction actionWithTitle:@"退出" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){[bridge signOut:^{DGMusicStop();[NSNotificationCenter.defaultCenter postNotificationName:@"DGAccountChanged" object:nil];}];}]];[host presentViewController:alert animated:YES completion:nil];}];}
 }
 @end
 static UIViewController *DGOptionsController(DGBridge *bridge,NSDictionary *work,BOOL actions){DGOptions *options=[DGOptions new];options.bridge=bridge;options.work=work?:@{};options.actions=actions;options.modalPresentationStyle=UIModalPresentationCustom;options.transitioningDelegate=options;return options;}
-UIViewController *DGMakeOptions(DGBridge *bridge,NSDictionary *work){return DGOptionsController(bridge,work,NO);}
+UIViewController *DGMakeOptions(DGBridge *bridge,NSDictionary *work,NSDictionary *account,dispatch_block_t login){
+ DGOptions *options=(DGOptions *)DGOptionsController(bridge,work,NO);
+ options.account=account;
+ options.loginAction=login;
+ return options;
+}
 UIViewController *DGMakeActions(DGBridge *bridge,NSDictionary *work,void (^saveFrame)(void)){DGOptions *options=(DGOptions *)DGOptionsController(bridge,work,YES);options.saveFrameAction=saveFrame;return options;}
 BOOL DGOptionsKeepsPlayback(UIViewController *controller){return [controller isKindOfClass:DGOptions.class]||DGImagePreviewKeepsPlayback(controller);}

@@ -250,7 +250,8 @@ void DGClearPlayers(){
  ReleaseResources(ResourcePolicy.clear());
  TraceResources();
 }
-static constexpr NSTimeInterval DGHoldRecognitionDelay=.32;
+static constexpr NSTimeInterval DGHoldRecognitionDelay=.30;
+static constexpr NSTimeInterval DGEdgeHoldRecognitionDelay=.18;
 static NSString *TimeLabel(double value){if(!std::isfinite(value)||value<0)value=0;return [NSString stringWithFormat:@"%02ld:%02ld",(long)value/60,(long)value%60];}
 static double DGBufferedAhead(AVPlayerItem *item,double position) {
  if(!std::isfinite(position))return 0;
@@ -269,9 +270,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
 - (void)updateCleanShortcut;
 - (douglass::PlayerObservation)playbackObservation;
 - (void)finishHoldBoost:(NSString *)reason restoreRate:(BOOL)restoreRate;
-- (void)waitForHoldBuffer:(uint64_t)ticket requestedAt:(CFTimeInterval)requestedAt;
 - (void)applyHoldTier:(uint64_t)ticket requestedAt:(CFTimeInterval)requestedAt;
-- (void)setHoldBufferVisible:(BOOL)visible;
 - (void)prepareBackgroundStill;
 - (void)clearBackgroundStill;
 @end
@@ -281,7 +280,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  DGPhotoNavigator *_photoNavigator;Work _work;DGImage *_cover,*_avatar,*_musicAvatar;UIImageView *_photoBrowse;UIScrollView *_photos;NSMutableArray<DGImage*> *_images;
  UIView *_shade,*_danmakuViewport;DGDanmakuOverlay *_danmaku;CAGradientLayer *_gradient;UILabel *_author,*_following,*_caption,*_metadata,*_photoCount,*_likeCount,*_commentCount,*_collectCount,*_pause,*_message,*_speedText,*_previewTime;
  UIVisualEffectView *_rail,*_moreGlass,*_photoGlass,*_speedGlass,*_previewGlass;UIButton *_avatarButton,*_likeButton,*_commentButton,*_collectButton,*_fillButton,*_moreButton,*_musicButton;UIImageView *_previewImage;
- UILongPressGestureRecognizer *_cleanShortcutHold;
+ UILongPressGestureRecognizer *_cleanShortcutHold,*_edgeHold,*_actionHold;
  UIAccessibilityCustomAction *_openMoreAccessibilityAction;
  AVPlayer *_player,*_musicPlayer;AVPlayerLayer *_playerLayer;DGPrepared *_prepared;AVPlayerItem *_observedItem;AVAssetImageGenerator *_generator,*_frameExport;id _loopToken,_musicLoopToken,_clock,_stallToken,_accessToken,_failureToken;DGTimeline *_slider;
  NSMutableArray<UIScrollView*> *_locked;BOOL _compact,_fill,_busy;NSInteger _photoIndex;NSUInteger _generation;NSArray<NSDictionary*> *_danmakuItems;
@@ -295,8 +294,6 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  UIButton *_galleryLive;
  NSInteger _motionPage,_galleryAutoMotionPage;
  DGHoldDiagnostics *_holdDiagnostics;
- UIActivityIndicatorView *_holdBufferSpinner;
- BOOL _holdPrerollStarted;
  CALayer *_backgroundStill;
  NSString *_pendingWorkID;
 }
@@ -350,7 +347,17 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
   };
   [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(preparedVideoWarmed) name:@"DGPreparedVideoWarmed" object:nil];
  _commentCloseTap=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(closeCommentsFromVideo)];_commentCloseTap.delegate=self;_commentCloseTap.delaysTouchesBegan=NO;_commentCloseTap.delaysTouchesEnded=NO;[self.contentView addGestureRecognizer:_commentCloseTap];
- UITapGestureRecognizer *single=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(toggle)];single.delegate=self;single.cancelsTouchesInView=NO;[self.contentView addSubview:_loadingSpinner];UITapGestureRecognizer *doubleTap=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(doubleLike:)];doubleTap.numberOfTapsRequired=2;doubleTap.delegate=self;[single requireGestureRecognizerToFail:doubleTap];[self.contentView addGestureRecognizer:single];[self.contentView addGestureRecognizer:doubleTap];UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(hold:)];hold.minimumPressDuration=DGHoldRecognitionDelay;hold.allowableMovement=22;hold.delegate=self;[self.contentView addGestureRecognizer:hold];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged) name:@"DouGlassSettingsChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(startPiP) name:@"DGPiPStart" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(emojiReady) name:@"DGEmojiAssetsReady" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(interactionChanged:) name:@"DouGlassWorkStateChanged" object:nil];
+ UITapGestureRecognizer *single=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(toggle)];single.delegate=self;single.cancelsTouchesInView=NO;[self.contentView addSubview:_loadingSpinner];UITapGestureRecognizer *doubleTap=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(doubleLike:)];doubleTap.numberOfTapsRequired=2;doubleTap.delegate=self;[single requireGestureRecognizerToFail:doubleTap];[self.contentView addGestureRecognizer:single];[self.contentView addGestureRecognizer:doubleTap];_edgeHold=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(hold:)];
+ _edgeHold.minimumPressDuration=DGEdgeHoldRecognitionDelay;
+ _edgeHold.allowableMovement=22;
+ _edgeHold.delegate=self;
+ [self.contentView addGestureRecognizer:_edgeHold];
+ _actionHold=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(hold:)];
+ _actionHold.minimumPressDuration=DGHoldRecognitionDelay;
+ _actionHold.allowableMovement=22;
+ _actionHold.delegate=self;
+ [self.contentView addGestureRecognizer:_actionHold];
+ [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged) name:@"DouGlassSettingsChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(startPiP) name:@"DGPiPStart" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(emojiReady) name:@"DGEmojiAssetsReady" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(interactionChanged:) name:@"DouGlassWorkStateChanged" object:nil];
  }return self;
 }
 - (void)layoutSubviews {
@@ -1016,6 +1023,8 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  if(_cleanShortcutHold.enabled&&[touch.view isDescendantOfView:_moreGlass])return gesture==_cleanShortcutHold;
  if([touch.view isDescendantOfView:_galleryLiveGlass])return NO;
  if(gesture==_commentCloseTap)return self.dismissCommentsAction!=nil;
+ if(gesture==_edgeHold&&(_work.photo()||![self canHoldBoost]||![self isBoostEdge:[touch locationInView:self.contentView]]))return NO;
+ if(gesture==_actionHold&&!_work.photo()&&[self canHoldBoost]&&[self isBoostEdge:[touch locationInView:self.contentView]])return NO;
  if(self.dismissCommentsAction&&[gesture isKindOfClass:UITapGestureRecognizer.class])return NO;
  if([gesture isKindOfClass:UILongPressGestureRecognizer.class]&&[touch locationInView:self.contentView].x<24&&self.presenter.navigationController)return NO;
  if(gesture==_danmakuTap){_tappedDanmaku=[(DGDanmakuOverlay *)_danmaku textAtPoint:[touch locationInView:_danmaku]];return _tappedDanmaku.length>0;}BOOL hold=[gesture isKindOfClass:UILongPressGestureRecognizer.class],shield=[gesture isKindOfClass:UIPanGestureRecognizer.class];if(hold){for(UIView *view=touch.view;view&&view!=self.contentView;view=view.superview)if(view==_caption||view==_author||view==_musicButton||view==_musicAvatar||view==_slider||view==_photoNavigator)return NO;return YES;}if(shield)return YES;
@@ -1030,16 +1039,18 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  const auto &state=_core.state();
  return self.window&&_player&&state.active&&!state.appInactive&&!state.backgroundMode&&!state.pagingMotion&&!state.dragging&&!state.seeking&&!_cleanScreen;
 }
+- (BOOL)isBoostEdge:(CGPoint)point {
+ return point.x<56||point.x>self.contentView.bounds.size.width-80;
+}
 - (void)hold:(UILongPressGestureRecognizer*)g {
  CGPoint point=[g locationInView:self.contentView];
  if(g.state==UIGestureRecognizerStateBegan){
   if(_cleanScreen)return;
-  BOOL edge=point.x<56||point.x>self.contentView.bounds.size.width-80;
-  if(!edge||_work.photo()||!_player){
+  if(g!=_edgeHold){
    if(self.actionMenuAction)self.actionMenuAction(point);
    return;
   }
-  if(![self canHoldBoost])return;
+  if(![self canHoldBoost]||!_player.currentItem||_player.currentItem.status==AVPlayerItemStatusFailed)return;
   const BOOL wasPaused=_core.state().paused;
   CFTimeInterval requestedAt=CACurrentMediaTime();
   const auto ticket=_core.boost.begin(point.y,DGHoldSpeed());
@@ -1049,15 +1060,15 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
    NSArray<AVAudioSessionPortDescription *> *outputs=AVAudioSession.sharedInstance.currentRoute.outputs;
    NSMutableArray<NSString *> *ports=[NSMutableArray array];
    for(AVAudioSessionPortDescription *port in outputs)if(port.portType.length)[ports addObject:port.portType];
-   [_holdDiagnostics event:@"gesture_begin" detail:[NSString stringWithFormat:@"side=%@ paused=%d start_delay_ms=%.0f max=%.2f pitch=%@ source=%@ route=%@",
-      point.x<56?@"left":@"right",wasPaused,douglass::HoldBoost::startBufferDelay*1000,_core.boost.maximum(),_observedItem.audioTimePitchAlgorithm?:@"unknown",
+   [_holdDiagnostics event:@"gesture_begin" detail:[NSString stringWithFormat:@"side=%@ paused=%d max=%.2f pitch=%@ source=%@ route=%@",
+      point.x<56?@"left":@"right",wasPaused,_core.boost.maximum(),_observedItem.audioTimePitchAlgorithm?:@"unknown",
      _prepared.sourceKind?:@"unknown",ports.count?[ports componentsJoinedByString:@","]:@"none"]];
   }
   [self lock];
-  [self waitForHoldBuffer:ticket requestedAt:requestedAt];
+  [self applyHoldTier:ticket requestedAt:requestedAt];
   return;
  }
- if(!_core.boost.active())return;
+ if(g!=_edgeHold||!_core.boost.active())return;
  if(g.state==UIGestureRecognizerStateChanged){
   if(_cleanScreen)return;
   const auto change=_core.boost.move(point.y);
@@ -1067,27 +1078,14 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
      change->requestedRate,change->previousTarget,change->appliedRate,change->upward]];
    if(fabs(change->previousTarget-change->appliedRate)>.01)[_holdDiagnostics event:@"tier_skipped" detail:@"reason=gesture_moved"];
   }
-  if(fabs(change->requestedRate-change->appliedRate)<.01){
-   [self setHoldBufferVisible:NO];
-   return;
-  }
-  CFTimeInterval requestedAt=CACurrentMediaTime();
-  const auto ticket=change->ticket;
-  if(change->requestedRate>change->appliedRate){
-   [self waitForHoldBuffer:ticket requestedAt:requestedAt];
-  }else{
-   [self applyHoldTier:ticket requestedAt:requestedAt];
-  }
+  if(fabs(change->requestedRate-change->appliedRate)>=.01)
+   [self applyHoldTier:change->ticket requestedAt:CACurrentMediaTime()];
  }else if(g.state==UIGestureRecognizerStateEnded||g.state==UIGestureRecognizerStateCancelled||g.state==UIGestureRecognizerStateFailed){
   [self finishHoldBoost:g.state==UIGestureRecognizerStateEnded?@"released":@"cancelled" restoreRate:YES];
  }
 }
 - (void)finishHoldBoost:(NSString *)reason restoreRate:(BOOL)restoreRate {
  if(!_core.boost.active())return;
- if(_holdPrerollStarted){
-  [_player cancelPendingPrerolls];
-  _holdPrerollStarted=NO;
- }
  const bool waiting=_core.boost.waiting();
  const bool skipped=_core.boost.end();
  NSString *detail=[@"reason=" stringByAppendingString:reason];
@@ -1095,77 +1093,8 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
   [_holdDiagnostics event:waiting?@"start_skipped":@"tier_skipped" detail:detail];
  [_holdDiagnostics endGesture:detail];
  if(restoreRate&&!waiting)[self updateHoldPlaybackRate:NO requestedAt:CACurrentMediaTime()];
- [self setHoldBufferVisible:NO];
+ _speedGlass.hidden=YES;
  [self unlock];
-}
-- (void)setHoldBufferVisible:(BOOL)visible {
- if(visible&&!_holdBufferSpinner){
-  _holdBufferSpinner=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-  _holdBufferSpinner.color=UIColor.whiteColor;
-  _holdBufferSpinner.hidesWhenStopped=YES;
-  _holdBufferSpinner.accessibilityLabel=@"变速缓冲中";
-  [_speedGlass.contentView addSubview:_holdBufferSpinner];
- }
- if(visible){
-  _holdBufferSpinner.center=CGPointMake(CGRectGetMidX(_speedGlass.bounds),CGRectGetMidY(_speedGlass.bounds));
-  _holdBufferSpinner.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin|
-      UIViewAutoresizingFlexibleTopMargin|UIViewAutoresizingFlexibleBottomMargin;
-  [_holdBufferSpinner startAnimating];
- }else{
-  [_holdBufferSpinner stopAnimating];
- }
- _speedText.hidden=visible;
- _speedGlass.hidden=!visible&&(!_core.boost.active()||_core.boost.waiting());
-}
-- (void)waitForHoldBuffer:(uint64_t)ticket requestedAt:(CFTimeInterval)requestedAt {
- const auto target=_core.boost.pendingRate(ticket);
- if(!target)return;
- AVPlayerItem *item=_player.currentItem;
- if(![self canHoldBoost]||!item||item.status==AVPlayerItemStatusFailed){
-  [self finishHoldBoost:@"playback_unavailable" restoreRate:YES];
-  return;
- }
-
- using douglass::HoldBoost;
- const double elapsed=CACurrentMediaTime()-requestedAt;
- const bool isInitialBoost=_core.boost.waiting();
- const double minimumDelay=isInitialBoost?HoldBoost::startBufferDelay:HoldBoost::tierBufferDelay;
- const double indicatorDelay=HoldBoost::bufferIndicatorDelay-(isInitialBoost?DGHoldRecognitionDelay:0);
- const double position=CMTimeGetSeconds(_player.currentTime);
- const double ahead=DGBufferedAhead(item,position);
- const double required=HoldBoost::requiredBuffer(*target,position,CMTimeGetSeconds(item.duration));
- const BOOL ready=item.status==AVPlayerItemStatusReadyToPlay&&!_prepared.needsBeginning&&!_core.start.hasPosition();
- const BOOL local=[_prepared.sourceKind isEqualToString:@"local"];
- const BOOL buffered=local||(!item.playbackBufferEmpty&&ahead>0&&ahead+.025>=required);
- const BOOL slowCheck=elapsed>=HoldBoost::bufferDecisionWindow;
- const BOOL canUseSystemEstimate=slowCheck&&!item.playbackBufferEmpty&&!item.loadedTimeRanges.count&&item.playbackLikelyToKeepUp;
- if(ready&&elapsed>=minimumDelay&&(buffered||canUseSystemEstimate)){
-  [_holdDiagnostics event:@"buffer_ready" detail:[NSString stringWithFormat:@"target=%.2f ahead_s=%.2f required_s=%.2f wait_ms=%.0f local=%d system_estimate=%d",
-    *target,ahead,required,elapsed*1000,local,canUseSystemEstimate]];
-  [self applyHoldTier:ticket requestedAt:requestedAt];
-  return;
- }
-
- if(ready&&!buffered&&_core.state().paused&&!_holdPrerollStarted&&_player.status==AVPlayerStatusReadyToPlay&&_player.rate==0){
-  _holdPrerollStarted=YES;
-  [_holdDiagnostics event:@"buffer_preroll" detail:@"rate=1.00"];
-  [_player prerollAtRate:1 completionHandler:nil];
- }
- if(elapsed>=indicatorDelay&&!_holdBufferSpinner.isAnimating){
-  [self setHoldBufferVisible:YES];
-  [_holdDiagnostics event:@"buffer_spinner" detail:[NSString stringWithFormat:@"target=%.2f wait_ms=%.0f",
-    *target,(elapsed+(isInitialBoost?DGHoldRecognitionDelay:0))*1000]];
- }
- double poll=slowCheck?.20:.07;
- if(elapsed<indicatorDelay)poll=std::min(poll,indicatorDelay-elapsed);
- if(!slowCheck&&elapsed+poll>=HoldBoost::bufferDecisionWindow){
-  [_holdDiagnostics event:@"buffer_wait" detail:[NSString stringWithFormat:@"target=%.2f ahead_s=%.2f required_s=%.2f ready=%d",
-    *target,ahead,required,ready]];
- }
- __weak DGFeedCell *weak=self;
- dispatch_after(dispatch_time(DISPATCH_TIME_NOW,static_cast<int64_t>(poll*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-  [weak waitForHoldBuffer:ticket requestedAt:requestedAt];
- });
 }
 - (void)applyHoldTier:(uint64_t)ticket requestedAt:(CFTimeInterval)requestedAt {
  const bool waiting=_core.boost.waiting();
@@ -1177,7 +1106,6 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
   return;
  }
  const BOOL resumePaused=waiting&&_core.state().paused;
- _holdPrerollStarted=NO;
  if(waiting){
   if(DGMusicPlayer())DGMusicStop();
   _core.pause(NO,CACurrentMediaTime());
@@ -1185,7 +1113,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  }
  [self updateHoldPlaybackRate:resumePaused requestedAt:requestedAt];
  _speedText.text=[NSString stringWithFormat:@"%.1f× · 上滑换档，松手恢复",*speed];
- [self setHoldBufferVisible:NO];
+ _speedGlass.hidden=NO;
  if(waiting){
   [[[UIImpactFeedbackGenerator alloc]initWithStyle:UIImpactFeedbackStyleMedium]impactOccurred];
  }else DGHaptic();

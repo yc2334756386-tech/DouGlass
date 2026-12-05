@@ -45,13 +45,6 @@ std::optional<double> HoldBoost::pendingRate(std::uint64_t ticket) const noexcep
     if (!active_ || ticket != ticket_ || (!waiting_ && std::abs(target_ - applied_) < .01)) return std::nullopt;
     return target_;
 }
-double HoldBoost::requiredBuffer(double targetRate,double position,double duration) noexcept {
-    constexpr double realTimeReserve = .45;
-    const double reserve = realTimeReserve * targetRate;
-    if (std::isfinite(position) && std::isfinite(duration) && duration > position)
-        return std::min(reserve, duration - position);
-    return reserve;
-}
 void HoldBoost::cancelPending() noexcept {
     ++ticket_;
     target_ = applied_;

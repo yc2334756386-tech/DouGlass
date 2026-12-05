@@ -24,10 +24,12 @@
   [self addGestureRecognizer:[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(tap:)]];
   _count=Label(15,UIFontWeightMedium);_count.textAlignment=NSTextAlignmentCenter;_count.hidden=YES;_count.layer.shadowColor=UIColor.blackColor.CGColor;_count.layer.shadowOpacity=.55;_count.layer.shadowRadius=2;_count.layer.shadowOffset=CGSizeMake(0,1);[self addSubview:_count];
   [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(applicationInactive:) name:UIApplicationWillResignActiveNotification object:nil];
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshRateChanged) name:@"DGRefreshRateChanged" object:nil];
  }return self;
 }
 - (void)dealloc{[_edgeLink invalidate];[NSNotificationCenter.defaultCenter removeObserver:self];}
 - (void)applicationInactive:(NSNotification *)notification{[self cancelBrowsing];}
+- (void)refreshRateChanged{DGApplyDisplayLinkRate(_edgeLink,self);}
 - (BOOL)browsing{return _browsing;}
 - (UIImage *)selectedThumbnail{return _index>=0&&_index<(NSInteger)_images.count?_images[_index].image:nil;}
 - (void)setBrowsing:(BOOL)value{

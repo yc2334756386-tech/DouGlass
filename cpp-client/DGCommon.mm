@@ -168,7 +168,7 @@ void DGHaptic(void){dispatch_async(dispatch_get_main_queue(),^{static CFTimeInte
  WKWebView *_web;NSString *_baseline;BOOL _closing,_saving;NSTimer *_poll;
 }
 - (void)viewDidLoad {
- [super viewDidLoad];self.title=@"抖音账号登录";self.view.backgroundColor=UIColor.systemBackgroundColor;
+ [super viewDidLoad];self.title=@"抖音账号登录";self.view.backgroundColor=DGPageBackground();
  self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(cancel)];
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"完成" style:UIBarButtonItemStyleDone target:self action:@selector(done)];
  WKWebViewConfiguration *configuration=[WKWebViewConfiguration new];DGSessionConfigure(configuration);configuration.allowsInlineMediaPlayback=YES;configuration.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeAll;
@@ -180,7 +180,7 @@ void DGHaptic(void){dispatch_async(dispatch_get_main_queue(),^{static CFTimeInte
 - (void)cancel {if(_closing)return;_closing=YES;[_poll invalidate];[_web stopLoading];[self dismissViewControllerAnimated:YES completion:^{if(self.finished)self.finished();}];}
 - (BOOL)dgHasPreviousPage{return _web.canGoBack;}
 - (void)dgDidReturnToPreviousPage{if(_closing)return;_closing=YES;[_poll invalidate];[_web stopLoading];DGSessionCapture(^{if(self.finished)self.finished();});}
-- (void)finish {if(_closing)return;DGSessionCapture(^{if(self->_closing)return;self->_closing=YES;[self->_poll invalidate];[self->_web stopLoading];[self dismissViewControllerAnimated:YES completion:^{if(self.finished)self.finished();}];});}
+- (void)finish {if(_closing)return;DGSessionCapture(^{if(self->_closing)return;self->_closing=YES;self->_completedSignIn=DGSessionMayBeSignedIn();[self->_poll invalidate];[self->_web stopLoading];[self dismissViewControllerAnimated:YES completion:^{if(self.finished)self.finished();}];});}
 - (void)saveAndFinish {if(_saving||_closing)return;_saving=YES;self.title=@"正在保存登录信息…";[self waitForTrust:NSDate.date];}
 - (void)waitForTrust:(NSDate *)started {if(_closing)return;[_web evaluateJavaScript:@"window.__dgTrustSaved || 0" completionHandler:^(id value,NSError *error){if(self->_closing)return;double at=[value respondsToSelector:@selector(doubleValue)]?[value doubleValue]:0;BOOL settled=at>0&&NSDate.date.timeIntervalSince1970-at/1000.0>1.5;if(settled||[NSDate.date timeIntervalSinceDate:started]>=8){[self finish];return;}dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[self waitForTrust:started];});}];}
 - (void)done {[WKWebsiteDataStore.defaultDataStore.httpCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *cookies){for(NSHTTPCookie *cookie in cookies)if([cookie.name isEqualToString:@"sessionid"]&&[cookie.domain hasSuffix:@"douyin.com"]&&cookie.value.length){[self saveAndFinish];return;}DGToast(self,@"请先在页面完成登录和安全验证");}];}

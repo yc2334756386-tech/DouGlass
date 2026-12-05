@@ -147,7 +147,7 @@ NSString *ReadRecentLog() {
     NSString *_lastText;BOOL _reading;
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];self.title=@"诊断日志";self.view.backgroundColor=UIColor.systemBackgroundColor;
+    [super viewDidLoad];self.title=@"诊断日志";self.view.backgroundColor=DGPageBackground();
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
     UIBarButtonItem *refresh=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshNow)];
     UIBarButtonItem *save=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(exportLog)];

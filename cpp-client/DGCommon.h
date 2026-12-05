@@ -6,6 +6,7 @@
 #import "DGBridge.h"
 #import "DGSession.h"
 #import "DGHistoryStore.h"
+#import "DGAppearance.h"
 #include "Core.hpp"
 #include "ClientPolicy.hpp"
 #include "MediaSources.hpp"
@@ -125,7 +126,21 @@ static inline UIVisualEffectView *Glass(CGFloat radius) {
     } else effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
     UIVisualEffectView *view = [[UIVisualEffectView alloc] initWithEffect:effect];
     view.layer.cornerRadius = radius;
+    view.layer.cornerCurve = kCACornerCurveContinuous;
     view.clipsToBounds = YES;
+    return view;
+}
+static inline UIVisualEffectView *DGGlassCard(CGFloat radius) {
+    UIVisualEffect *effect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+    if(@available(iOS 26.0,*)){
+        UIGlassEffect *glass=[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+        glass.tintColor=[DGCardBackground() colorWithAlphaComponent:.72];
+        effect=glass;
+    }
+    UIVisualEffectView *view=[[UIVisualEffectView alloc]initWithEffect:effect];
+    view.layer.cornerRadius=radius;
+    view.layer.cornerCurve=kCACornerCurveContinuous;
+    view.clipsToBounds=YES;
     return view;
 }
 static inline AVURLAsset *Asset(NSString *url) {
@@ -162,6 +177,7 @@ NSAttributedString *DGRichText(NSString *plain, NSArray *emoticons, UIFont *font
 void DGShowFullCaption(UIViewController *host, NSString *text);
 void DGMusicPlayQueue(NSArray<NSDictionary *> *music, NSInteger index, DGBridge *bridge, NSString *cursor, BOOL more);
 @interface DGLogin : UIViewController <WKNavigationDelegate,WKUIDelegate,DGInPageBack>
+@property(nonatomic,readonly) BOOL completedSignIn;
 @property(nonatomic,copy) void (^finished)(void);
 @end
 void DGToast(UIViewController *host, NSString *message);
@@ -177,7 +193,7 @@ void DGConfirmAvatarSave(UIViewController *host, NSString *url);
 UIViewController *DGMakeSearchPage(NSString *keyword, BOOL users, void (^imported)(NSArray<NSDictionary *> *items));
 UIViewController *DGMakeMusicWebPage(NSString *identifier, NSString *shareURL, void (^imported)(NSArray<NSDictionary *> *items));
 UIViewController *DGMakeCommentWebPage(NSString *identifier, BOOL photo, void (^imported)(NSDictionary *page));
-UIViewController *DGMakeOptions(DGBridge *bridge, NSDictionary *work);
+UIViewController *DGMakeOptions(DGBridge *bridge, NSDictionary *work, NSDictionary *account, dispatch_block_t login);
 UIViewController *DGMakeActions(DGBridge *bridge, NSDictionary *work,void (^saveFrame)(void));
 BOOL DGOptionsKeepsPlayback(UIViewController *controller);
 void DGOptimisticAction(DGBridge *bridge, UIViewController *presenter, NSDictionary *snapshot, NSString *kind, BOOL add);

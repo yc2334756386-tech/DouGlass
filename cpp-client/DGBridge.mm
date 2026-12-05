@@ -213,7 +213,7 @@ NSString *DGUserAgent(void) {
                     if(rawWorks&&!message)DGIndexMusicWorks(Array(native[@"items"]));
                     if(raw||[operation isEqualToString:@"searchUsers"]||[operation isEqualToString:@"suggest"])DGDiagnostic([operation isEqualToString:@"danmaku"]?@"danmaku.bridge":@"search.bridge",[NSString stringWithFormat:@"operation=%@ queue_ms=%.1f web_ms=%.1f native_ms=%.1f rows=%lu success=%d",operation,(sent-started)*1000,(received-sent)*1000,(CACurrentMediaTime()-received)*1000,(unsigned long)DGCommentRowCount(native),!message]);
                     deliver(native,message);
-                    if([native[@"verificationRequired"]boolValue]&&![operation isEqualToString:@"suggest"])dispatch_async(dispatch_get_main_queue(),^{DGOpenVerification(self,operation,parameters);});
+                    if([native[@"verificationRequired"]boolValue]&&![operation isEqualToString:@"suggest"]&&![parameters[@"_backgroundSearch"] boolValue])dispatch_async(dispatch_get_main_queue(),^{DGOpenVerification(self,operation,parameters);});
                     if(!message&&[operation isEqualToString:@"profile"]&&[native[@"loggedIn"]boolValue])DGSessionCapture(nil);
                 });
             }];

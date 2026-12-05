@@ -34,6 +34,7 @@ struct WebValue {
 struct WebWork {
     Work work;PlaybackSources sources;
     bool pinned=false,hasLivePhoto=false,likedKnown=false,musicCollected=false;
+    bool landscapeVideo=false;
     std::string musicShareURL;
 };
 struct WebWorkPage {
@@ -43,7 +44,7 @@ struct WebWorkPage {
 };
 WebWorkPage readWebWorkCards(WebValue payload,WebValue regions={},bool ownList=false,bool searchResults=false);
 struct WebPerson {
-    std::string uid,sec,nickname,avatar,signature,location;
+    std::string uid,sec,nickname,avatar,signature,location,handle;
     CountValue followers,works;
     std::int64_t following=0,likes=0,followStatus=0;
     bool followStatusKnown=false,blocked=false,isMe=false;

@@ -16,11 +16,6 @@ struct HoldTierChange {
 class HoldBoost {
 public:
     static constexpr double startingRate = 1.5;
-    static constexpr double startBufferDelay = .28;
-    static constexpr double tierBufferDelay = .11;
-    static constexpr double bufferDecisionWindow = .85;
-    static constexpr double bufferIndicatorDelay = 1.10;
-    static double requiredBuffer(double targetRate,double position,double duration) noexcept;
     std::uint64_t begin(double originY, double maximum) noexcept;
     std::optional<HoldTierChange> move(double y) noexcept;
     std::optional<double> apply(std::uint64_t ticket) noexcept;

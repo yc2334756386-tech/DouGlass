@@ -16,7 +16,7 @@
  WKWebView *_web;UIView *_tools;UILabel *_hint;UIButton *_import,*_reload;UIActivityIndicatorView *_spinner;BOOL _reading,_musicFallback;CFTimeInterval _webOpened,_navigationStarted;
 }
 - (void)viewDidLoad{
- [super viewDidLoad];_webOpened=CACurrentMediaTime();self.title=self.musicID.length?@"原声作品网页":@"网页翻页";self.view.backgroundColor=UIColor.systemBackgroundColor;
+ [super viewDidLoad];_webOpened=CACurrentMediaTime();self.title=self.musicID.length?@"原声作品网页":@"网页翻页";self.view.backgroundColor=DGPageBackground();
  WKWebViewConfiguration *config=[WKWebViewConfiguration new];DGSessionConfigure(config);config.allowsInlineMediaPlayback=YES;config.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeAll;config.defaultWebpagePreferences.preferredContentMode=self.musicID.length?WKContentModeMobile:WKContentModeDesktop;
  NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"keyword":self.keyword?:@"",@"users":@(self.users),@"musicID":self.musicID?:@"",@"commentWorkID":self.commentWorkID?:@""} options:0 error:nil];NSString *json=[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding];
  NSString *capture=DGWebScript(@"search-page");
@@ -64,6 +64,7 @@
 - (void)webBack{if(_web.canGoBack)[_web goBack];else [self loadSearch];}
 - (void)closeCommentsWeb{[self dismissViewControllerAnimated:YES completion:nil];}
 - (BOOL)dgHasPreviousPage{return _web.canGoBack;}
+- (void)viewWillAppear:(BOOL)animated{[super viewWillAppear:animated];[self.navigationController setNavigationBarHidden:NO animated:animated];}
 - (void)viewWillDisappear:(BOOL)animated{[super viewWillDisappear:animated];[_web evaluateJavaScript:@"document.querySelectorAll('video,audio').forEach(media=>media.pause())" completionHandler:nil];}
 - (void)importResults{
  if(_reading)return;_reading=YES;_import.enabled=NO;[_spinner startAnimating];__weak DGSearchPage *weak=self;

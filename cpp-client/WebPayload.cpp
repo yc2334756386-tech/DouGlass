@@ -158,6 +158,8 @@ WebWork project(WebValue item,WebValue regions,bool own){
     if(extraRows){auto extra=galleryVersion(extraRows,item,info);auto motions=[](const auto &list){return std::count_if(list.begin(),list.end(),[](const auto &url){return !url.empty();});};bool live=gallery.live||extra.live;
         if(extra.images.size()>=gallery.images.size()&&motions(extra.motions)>motions(gallery.motions))gallery=std::move(extra);gallery.live|=live;}
     work.images=std::move(gallery.images);work.imageMotions=std::move(gallery.motions);
+    const double width=video["width"].number(),height=video["height"].number();
+    result.landscapeVideo=work.images.empty()&&height>0&&width>height;
     result.hasLivePhoto=gallery.live||declaredLive(item)||declaredLive(info)||std::any_of(work.imageMotions.begin(),work.imageMotions.end(),[](const auto &url){return !url.empty();});
     work.cover=address(video[own?"cover":"origin_cover"]);if(work.cover.empty())work.cover=address(video[own?"origin_cover":"cover"]);if(work.cover.empty()&&!work.images.empty())work.cover=work.images.front();
     std::vector<MediaSource> variants;auto rates=video["bit_rate"];
@@ -231,6 +233,9 @@ std::vector<WebPerson> readWebPeople(WebValue payload,std::string_view viewerUID
         if(person.sec.empty()||!ids.insert(person.sec).second)continue;
         for(auto key:{"uid","id_str","id"}){person.uid=stableID(user[key]);if(!person.uid.empty())break;}
         person.nickname=user["nickname"].text();person.signature=user["signature"].text();
+        person.handle=user["unique_id"].text();
+        if(person.handle.empty()||person.handle=="0")person.handle=stableID(user["short_id"]);
+        if(person.handle=="0")person.handle.clear();
         for(auto key:{"avatar_larger","avatar_medium","avatar_thumb"}){person.avatar=address(user[key]);if(!person.avatar.empty())break;}
         auto followers=any(user,{"follower_count","mplatform_followers_count"});auto works=user["aweme_count"];
         person.followers=parseCount(followers.text(),bool(followers));person.works=parseCount(works.text(),bool(works));

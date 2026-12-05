@@ -234,6 +234,7 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 @property(nonatomic,copy) void (^copyAction)(NSString *);
 @property(nonatomic,copy) dispatch_block_t mediaLayoutAction;
 - (void)display:(const Comment &)comment nested:(BOOL)nested expanded:(BOOL)expanded loading:(BOOL)loading recipient:(NSString *)recipient workAuthor:(BOOL)workAuthor;
+- (void)setThreadConnectionAbove:(BOOL)above below:(BOOL)below;
 - (void)setWorkAuthor:(BOOL)workAuthor;
 - (void)setAuthorReplied:(BOOL)authorReplied;
 - (void)threadExpanded:(BOOL)expanded loading:(BOOL)loading replies:(std::int64_t)replies nested:(BOOL)nested;
@@ -241,11 +242,13 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 @end
 @implementation DGCommentCell {
     DGImage *_avatar;
+    UIView *_threadLine;
+    BOOL _lineAbove,_lineBelow;
     UILabel *_name,*_authorBadge,*_authorReplyBadge,*_recipient,*_meta;DGCommentText *_body;
     UIButton *_reply;
     UIActivityIndicatorView *_replySpinner;
     UIStackView *_stack,*_media,*_replyRow;
-    NSLayoutConstraint *_leading,*_avatarWidth,*_avatarHeight;
+    NSLayoutConstraint *_leading,*_avatarWidth,*_avatarHeight,*_bodyLeading;
     NSString *_plainText;
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
@@ -300,12 +303,17 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
         _stack=[[UIStackView alloc] initWithArrangedSubviews:@[nameRow,_recipient,_body,_media,_meta,_replyRow]];
         _stack.axis=UILayoutConstraintAxisVertical; _stack.spacing=7;
         _avatar.translatesAutoresizingMaskIntoConstraints=NO; _stack.translatesAutoresizingMaskIntoConstraints=NO;
+        _threadLine=[UIView new];
+        _threadLine.backgroundColor=UIColor.separatorColor;
+        _threadLine.userInteractionEnabled=NO;
+        [self.contentView addSubview:_threadLine];
         [self.contentView addSubview:_avatar]; [self.contentView addSubview:_stack];
         _leading=[_avatar.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:18];
         _avatarWidth=[_avatar.widthAnchor constraintEqualToConstant:36]; _avatarHeight=[_avatar.heightAnchor constraintEqualToConstant:36];
+        _bodyLeading=[_stack.leadingAnchor constraintEqualToAnchor:_avatar.trailingAnchor constant:11];
         [NSLayoutConstraint activateConstraints:@[_leading,_avatarWidth,_avatarHeight,
             [_avatar.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14],
-            [_stack.leadingAnchor constraintEqualToAnchor:_avatar.trailingAnchor constant:11],
+            _bodyLeading,
             [_stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20],
             [_stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14],
             [_stack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-13]]];
@@ -347,7 +355,8 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
     [_avatar remote:Text(comment.avatar)]; _leading.constant=nested?66:18;
     _avatarWidth.constant=nested?28:36; _avatarHeight.constant=nested?28:36; _avatar.layer.cornerRadius=nested?14:18;
     _avatar.accessibilityLabel=[Text(comment.author) stringByAppendingString:@"的主页"];
-    _recipient.hidden=!nested;_recipient.text=nested?(recipient.length?[NSString stringWithFormat:@"回复 @%@",recipient]:@"回复对象暂不可见"):nil;
+    _recipient.hidden=!recipient.length;
+    _recipient.text=recipient.length?[NSString stringWithFormat:@"回复 %@",recipient]:nil;
     _name.text=Text(comment.author); _plainText=Text(comment.text); _body.hidden=comment.text.empty()&&comment.emoticons.empty();
     [self setWorkAuthor:workAuthor];
     self.clipsToBounds=nested;
@@ -370,6 +379,14 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
      _meta.text=[parts componentsJoinedByString:@"   "];
     [self threadExpanded:expanded loading:loading replies:comment.replies nested:nested];
 }
+- (void)setThreadConnectionAbove:(BOOL)above below:(BOOL)below {
+    _lineAbove=above;_lineBelow=below;
+    _threadLine.hidden=!above&&!below;
+    if(above){_leading.constant=69;_avatarWidth.constant=22;_avatarHeight.constant=22;_avatar.layer.cornerRadius=11;}
+    _bodyLeading.constant=above?17:11;
+    _body.font=[UIFont systemFontOfSize:above?13:15];
+    [self setNeedsLayout];
+}
 - (void)setWorkAuthor:(BOOL)workAuthor {
     _authorBadge.hidden=!workAuthor;
 }
@@ -388,9 +405,13 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 - (void)layoutSubviews {
     [self sizeContentForWidth:self.bounds.size.width];
     [super layoutSubviews];
+    const CGRect avatar=_avatar.frame;
+    const CGFloat start=_lineAbove?0:CGRectGetMaxY(avatar);
+    const CGFloat end=_lineBelow?CGRectGetHeight(self.contentView.bounds):CGRectGetMinY(avatar);
+    _threadLine.frame=CGRectMake(CGRectGetMidX(avatar)-.75,start,1.5,MAX(0,end-start));
 }
 - (void)sizeContentForWidth:(CGFloat)width {
-    CGFloat bodyWidth=width-_leading.constant-_avatarWidth.constant-31;
+    CGFloat bodyWidth=width-_leading.constant-_avatarWidth.constant-_bodyLeading.constant-20;
     if(bodyWidth<1)return;
     if(fabs(_body.preferredMaxLayoutWidth-bodyWidth)>.5){
         _body.preferredMaxLayoutWidth=bodyWidth;
@@ -471,11 +492,60 @@ static void DGLogCommentMotion(NSDictionary *result, BOOL replies) {
 }
 @end
 
-namespace { struct DGReplyState {
+namespace {
+struct DGReplyRow {
+    std::size_t item;
+    bool connectedAbove,connectedBelow;
+    bool operator==(const DGReplyRow &) const = default;
+};
+struct DGReplyState {
     douglass::CommentList items;
+    std::vector<DGReplyRow> rows;
+    bool regrouped=false;
     std::unordered_set<std::string> authorReplyTargets;
     douglass::CursorPage page;
     bool expanded=false,loading=false,loaded=false,failed=false;
+
+    const Comment &atRow(std::size_t row) const { return items[rows[row-1].item]; }
+    std::optional<std::size_t> rowOf(const std::string &id) const {
+        const auto item=items.indexOf(id);
+        if(!item)return std::nullopt;
+        for(std::size_t row=0;row<rows.size();++row)if(rows[row].item==*item)return row+1;
+        return std::nullopt;
+    }
+    void arrange(const std::string &parent) {
+        const std::size_t count=items.size();
+        std::vector<std::vector<std::size_t>> children(count);
+        std::vector<std::size_t> roots;
+        for(std::size_t index=0;index<count;++index){
+            const auto &target=items[index].replyToID;
+            const auto ancestor=target.empty()||target==parent?std::nullopt:items.indexOf(target);
+            if(ancestor&&*ancestor!=index)children[*ancestor].push_back(index);
+            else roots.push_back(index);
+        }
+        const auto previous=std::move(rows);
+        rows.clear();
+        rows.reserve(count);
+        std::vector<bool> visited(count);
+        std::vector<std::size_t> pending;
+        const auto append=[&](std::size_t root){
+            if(visited[root])return;
+            const std::size_t start=rows.size();
+            pending.push_back(root);
+            while(!pending.empty()){
+                const auto item=pending.back();
+                pending.pop_back();
+                if(visited[item])continue;
+                visited[item]=true;
+                rows.push_back({item,rows.size()>start,true});
+                pending.insert(pending.end(),children[item].rbegin(),children[item].rend());
+            }
+            rows.back().connectedBelow=false;
+        };
+        for(auto root:roots)append(root);
+        for(std::size_t index=0;index<count;++index)append(index);
+        regrouped=previous.size()>rows.size()||!std::equal(previous.begin(),previous.end(),rows.begin());
+    }
 }; }
 
 @interface DGComments () <UITableViewDataSource,UITableViewDelegate,UIGestureRecognizerDelegate>
@@ -534,8 +604,8 @@ namespace { struct DGReplyState {
         const Comment *comment=&_comments[path.section];
         const auto replies=_replyStates.find(comment->id);
         if(path.row>0){
-            if(replies==_replyStates.end()||(std::size_t)path.row>replies->second.items.size())continue;
-            comment=&replies->second.items[path.row-1];
+            if(replies==_replyStates.end()||(std::size_t)path.row>replies->second.rows.size())continue;
+            comment=&replies->second.atRow(path.row);
         }
         UITableViewCell *cell=[_table cellForRowAtIndexPath:path];
         if([cell isKindOfClass:DGCommentCell.class]){
@@ -548,7 +618,9 @@ namespace { struct DGReplyState {
     [super viewDidLoad];
     _rowHeights=[NSMutableDictionary dictionary];
     _backdrop=[DGImage new];_backdrop.contentMode=UIViewContentModeScaleAspectFill;_backdrop.clipsToBounds=YES;[_backdrop remote:self.coverURL?:@""];[self.view addSubview:_backdrop];
-    _backdropBlur=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];[self.view addSubview:_backdropBlur];_backdropShade=[UIView new];_backdropShade.backgroundColor=[UIColor.systemBackgroundColor colorWithAlphaComponent:.28];[self.view addSubview:_backdropShade];
+    _backdropBlur=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];[self.view addSubview:_backdropBlur];_backdropShade=[UIView new];_backdropShade.backgroundColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
+        return [DGPageBackground() colorWithAlphaComponent:traits.userInterfaceStyle==UIUserInterfaceStyleDark?.28:.82];
+    }];[self.view addSubview:_backdropShade];
     self.view.backgroundColor=UIColor.clearColor; self.view.clipsToBounds=YES;
     self.view.layer.cornerRadius=30; self.view.layer.cornerCurve=kCACornerCurveContinuous;
     self.view.layer.maskedCorners=kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner;
@@ -622,7 +694,7 @@ namespace { struct DGReplyState {
 - (void)restorePosition{if(!_remembered)return;[_table layoutIfNeeded];CGFloat maxY=MAX(-_table.adjustedContentInset.top,_table.contentSize.height-_table.bounds.size.height+_table.adjustedContentInset.bottom);[_table setContentOffset:CGPointMake(0,MAX(-_table.adjustedContentInset.top,MIN(maxY,_savedOffset.y))) animated:NO];}
 - (void)capturePreviewPosition{
  NSIndexPath *path=[[_table.indexPathsForVisibleRows sortedArrayUsingSelector:@selector(compare:)]firstObject];std::string parent,row;CGFloat inset=0;
- if(path&&path.section<(NSInteger)_comments.size()){parent=_comments[path.section].id;row=parent;if(path.row>0){auto found=_replyStates.find(parent);if(found!=_replyStates.end())row=(std::size_t)path.row<=found->second.items.size()?found->second.items[path.row-1].id:"#footer";}inset=_table.contentOffset.y-CGRectGetMinY([_table rectForRowAtIndexPath:path]);}
+ if(path&&path.section<(NSInteger)_comments.size()){parent=_comments[path.section].id;row=parent;if(path.row>0){auto found=_replyStates.find(parent);if(found!=_replyStates.end())row=(std::size_t)path.row<=found->second.rows.size()?found->second.atRow(path.row).id:"#footer";}inset=_table.contentOffset.y-CGRectGetMinY([_table rectForRowAtIndexPath:path]);}
  _previewPosition.capture(std::move(parent),std::move(row),inset,_table.contentOffset.y);[_table setContentOffset:_table.contentOffset animated:NO];
 }
 - (void)restorePreviewPosition{
@@ -631,8 +703,8 @@ namespace { struct DGReplyState {
   found=NO;
   auto state=_replyStates.find(_previewPosition.parent());
   if(state!=_replyStates.end()&&state->second.expanded){
-   if(_previewPosition.row()=="#footer"){row=state->second.items.size()+1;found=YES;}
-   else if(auto position=state->second.items.indexOf(_previewPosition.row())){row=*position+1;found=YES;}
+   if(_previewPosition.row()=="#footer"){row=state->second.rows.size()+1;found=YES;}
+   else if(auto position=state->second.rowOf(_previewPosition.row())){row=*position;found=YES;}
   }
  }
  found=found&&row<[_table numberOfRowsInSection:section];CGFloat y=found?CGRectGetMinY([_table rectForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:section]]):0,minimum=-_table.adjustedContentInset.top,maximum=MAX(minimum,_table.contentSize.height-_table.bounds.size.height+_table.adjustedContentInset.bottom);double target=_previewPosition.offset(y,found,minimum,maximum);if(fabs(target-_table.contentOffset.y)>.5)[_table setContentOffset:CGPointMake(0,target) animated:NO];_savedOffset=_table.contentOffset;_remembered=YES;
@@ -720,7 +792,7 @@ namespace { struct DGReplyState {
   section=[self indexOfComment:_focusParent];
   if(section!=NSNotFound){
    DGReplyState &state=_replyStates[String(_focusParent)];state.expanded=true;
-   if(auto row=state.items.indexOf(String(_focusID))){[self finishFocus:[NSIndexPath indexPathForRow:*row+1 inSection:section]];return;}
+   if(auto row=state.rowOf(String(_focusID))){[self finishFocus:[NSIndexPath indexPathForRow:*row inSection:section]];return;}
    if(state.loading)return;
    if(state.page.hasMore()&&!state.failed&&_focusPages<16){++_focusPages;[self loadReplies:_focusParent];return;}
    [self finishFocus:nil];return;
@@ -860,7 +932,8 @@ namespace { struct DGReplyState {
     }
     [CATransaction commit];
 }
-- (void)reloadThread:(NSString *)identifier {
+- (void)reloadThread:(NSString *)identifier { [self reloadThread:identifier anchorKey:nil]; }
+- (void)reloadThread:(NSString *)identifier anchorKey:(NSString *)anchorKey {
     NSInteger section=[self indexOfComment:identifier]; if(section==NSNotFound||section>=[_table numberOfSections])return;
     NSIndexPath *anchor=_table.indexPathsForVisibleRows.firstObject;NSString *anchorID=anchor&&anchor.section<(NSInteger)_comments.size()?Text(_comments[anchor.section].id):@"";CGFloat offset=anchor?_table.contentOffset.y-CGRectGetMinY([_table rectForRowAtIndexPath:anchor]):0;
     const NSInteger before=[_table numberOfRowsInSection:section];
@@ -871,6 +944,27 @@ namespace { struct DGReplyState {
     DGCommentCell *parentCell=(DGCommentCell *)[_table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]];
     [parentCell threadExpanded:state&&state->expanded loading:state&&state->loading&&!state->loaded replies:parent.replies nested:NO];
     [parentCell setAuthorReplied:[self authorRepliedTo:parent thread:state]];
+    if(state&&std::exchange(state->regrouped,false)&&state->expanded){
+        [self finishReplyDrop];
+        [UIView performWithoutAnimation:^{
+            [self->_table reloadSections:[NSIndexSet indexSetWithIndex:section] withRowAnimation:UITableViewRowAnimationNone];
+            [self->_table layoutIfNeeded];
+        }];
+        if(anchor&&!_table.dragging&&!_table.decelerating){
+            NSInteger row=anchor.row;
+            if(anchor.section==section&&anchorKey.length){
+                if(auto position=state->rowOf(String(anchorKey)))row=*position;
+                else if([anchorKey hasSuffix:@":footer"])row=state->rows.size()+1;
+            }
+            if(row<[_table numberOfRowsInSection:anchor.section]){
+                NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:anchor.section];
+                const CGFloat y=CGRectGetMinY([_table rectForRowAtIndexPath:path])+offset;
+                [_table setContentOffset:CGPointMake(0,y) animated:NO];
+                if(_remembered)_savedOffset=_table.contentOffset;
+            }
+        }
+        return;
+    }
     const auto plan=douglass::planReplyRows(before,after);
     NSMutableArray<NSIndexPath *> *inserted=[NSMutableArray arrayWithCapacity:plan.inserted];
     if(plan.removed||plan.inserted){
@@ -919,9 +1013,9 @@ namespace { struct DGReplyState {
     }
     if(state&&state->expanded){
         for(NSIndexPath *path in _table.indexPathsForVisibleRows){
-            if(path.section!=section||path.row<1||(std::size_t)path.row>state->items.size())continue;
+            if(path.section!=section||path.row<1||(std::size_t)path.row>state->rows.size())continue;
             DGCommentCell *cell=(DGCommentCell *)[_table cellForRowAtIndexPath:path];
-            [cell setAuthorReplied:[self authorRepliedTo:state->items[path.row-1] thread:state]];
+            [cell setAuthorReplied:[self authorRepliedTo:state->atRow(path.row) thread:state]];
         }
     }
 }
@@ -951,38 +1045,44 @@ namespace { struct DGReplyState {
              const Comment &reply=state.items[index];
              [self indexAuthorReply:reply parent:key thread:state];
          }
-        state.page.accept(String(result[@"cursor"]),[result[@"more"] boolValue]); [self reloadThread:identifier];[self advanceFocus];
+        NSIndexPath *anchor=_table.indexPathsForVisibleRows.firstObject;
+        NSString *anchorKey=anchor?[self heightKey:anchor]:nil;
+        state.arrange(key);
+        state.page.accept(String(result[@"cursor"]),[result[@"more"] boolValue]);
+        [self reloadThread:identifier anchorKey:anchorKey];
+        [self advanceFocus];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {return(NSInteger)_comments.size();}
 - (NSString *)heightKey:(NSIndexPath *)path{
  if(path.section<0||(std::size_t)path.section>=_comments.size())return nil;const Comment &parent=_comments[path.section];if(path.row==0)return Text(parent.id);
- auto state=_replyStates.find(parent.id);if(state==_replyStates.end()||path.row<1)return nil;if((std::size_t)path.row<=state->second.items.size())return Text(state->second.items[path.row-1].id);return [Text(parent.id)stringByAppendingString:@":footer"];
+ auto state=_replyStates.find(parent.id);if(state==_replyStates.end()||path.row<1)return nil;if((std::size_t)path.row<=state->second.rows.size())return Text(state->second.atRow(path.row).id);return [Text(parent.id)stringByAppendingString:@":footer"];
 }
 - (CGFloat)tableView:(UITableView *)tableView estimatedHeightForRowAtIndexPath:(NSIndexPath *)path{NSString *key=[self heightKey:path];NSNumber *height=key?_rowHeights[key]:nil;return height?height.doubleValue:112;}
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if(section<0||(std::size_t)section>=_comments.size())return 0; auto found=_replyStates.find(_comments[section].id);
-    return found!=_replyStates.end()&&found->second.expanded&&(!found->second.loading||found->second.loaded)?(NSInteger)found->second.items.size()+2:1;
+    return found!=_replyStates.end()&&found->second.expanded&&(!found->second.loading||found->second.loaded)?(NSInteger)found->second.rows.size()+2:1;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     const Comment &parent=_comments[indexPath.section]; NSString *parentID=Text(parent.id);
     auto found=_replyStates.find(parent.id); DGReplyState *state=found==_replyStates.end()?nullptr:&found->second;
     __weak DGComments *weakSelf=self;
-    if(indexPath.row>0&&state&&(std::size_t)indexPath.row>state->items.size()) {
+    if(indexPath.row>0&&state&&(std::size_t)indexPath.row>state->rows.size()) {
         DGReplyFooterCell *cell=[tableView dequeueReusableCellWithIdentifier:@"reply-footer" forIndexPath:indexPath];
         [cell loading:state->loading more:state->page.hasMore() error:state->failed count:state->items.size()];
         cell.loadAction=^{[weakSelf loadReplies:parentID];}; cell.collapseAction=^{[weakSelf collapseReplies:parentID];}; return cell;
     }
-    const Comment &comment=indexPath.row==0?parent:state->items[indexPath.row-1];
+    const Comment &comment=indexPath.row==0?parent:state->atRow(indexPath.row);
     DGCommentCell *cell=[tableView dequeueReusableCellWithIdentifier:@"comment" forIndexPath:indexPath];
     cell.mediaLayoutAction=nil;
     NSString *recipient=nil;
-    if(indexPath.row>0){
-        if(comment.replyToID.empty()||comment.replyToID==parent.id)recipient=Text(parent.author);
-        else if(auto target=state->items.indexOf(comment.replyToID))recipient=Text(state->items[*target].author);
+    const DGReplyRow *replyRow=indexPath.row>0?&state->rows[indexPath.row-1]:nullptr;
+    if(replyRow&&!comment.replyToID.empty()&&comment.replyToID!=parent.id){
+        if(auto target=state->items.indexOf(comment.replyToID))recipient=Text(state->items[*target].author);
         if(!recipient.length)recipient=Text(comment.replyToAuthor);
     }
     const BOOL workAuthor=douglass::matchesAuthor(comment.authorID,comment.authorUID,_workAuthorID,_workAuthorUID);
     [cell display:comment nested:indexPath.row>0 expanded:state&&state->expanded loading:state&&state->loading&&!state->loaded recipient:recipient workAuthor:workAuthor];
+    [cell setThreadConnectionAbove:replyRow&&replyRow->connectedAbove below:replyRow&&replyRow->connectedBelow];
     [cell sizeContentForWidth:tableView.bounds.size.width];
     [cell setAuthorReplied:[self authorRepliedTo:comment thread:state]];
     __weak DGCommentCell *weakCell=cell;

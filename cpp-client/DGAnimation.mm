@@ -1,4 +1,5 @@
 #import "DGAnimation.h"
+#import "DGAppearance.h"
 #import "DGDiagnostics.h"
 #import "DGRefreshPiP.h"
 #include "RenderBudget.hpp"
@@ -29,7 +30,7 @@ UIViewPropertyAnimator *DGAnimate(NSTimeInterval duration,void (^changes)(void),
 @interface DGAnimationSettings:UIViewController
 @end
 @implementation DGAnimationSettings{DGCurveView *_curve;UILabel *_values,*_speedLabel;UISlider *_speed;UIView *_demo;UIViewPropertyAnimator *_demoAnimator;}
-- (void)viewDidLoad{[super viewDidLoad];self.title=@"全局动画曲线与速率";self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];self.view.backgroundColor=UIColor.systemBackgroundColor;_curve=[DGCurveView new];_curve.points=Points();[_curve addTarget:self action:@selector(curveChanged) forControlEvents:UIControlEventValueChanged];[self.view addSubview:_curve];_values=Label(12,UIFontWeightRegular);_values.textAlignment=NSTextAlignmentCenter;[self.view addSubview:_values];_speedLabel=Label(15,UIFontWeightMedium);[self.view addSubview:_speedLabel];_speed=[UISlider new];_speed.minimumValue=.2;_speed.maximumValue=4;double speed=[NSUserDefaults.standardUserDefaults doubleForKey:@"douglass.animation.speed"];_speed.value=speed>=.2?speed:.8;[_speed addTarget:self action:@selector(speedChanged) forControlEvents:UIControlEventValueChanged];[self.view addSubview:_speed];UIStackView *buttons=[UIStackView new];buttons.tag=90;buttons.axis=UILayoutConstraintAxisHorizontal;buttons.distribution=UIStackViewDistributionFillEqually;for(NSString *name in @[@"标准",@"线性",@"缓出",@"回弹",@"数值"]){UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];[button setTitle:name forState:UIControlStateNormal];[button addTarget:self action:@selector(preset:) forControlEvents:UIControlEventTouchUpInside];[buttons addArrangedSubview:button];}[self.view addSubview:buttons];_demo=[[UIView alloc]initWithFrame:CGRectMake(0,0,32,32)];_demo.backgroundColor=UIColor.systemTealColor;_demo.layer.cornerRadius=16;[self.view addSubview:_demo];self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"预览" style:UIBarButtonItemStylePlain target:self action:@selector(preview)];[self curveChanged];[self speedChanged];}
+- (void)viewDidLoad{[super viewDidLoad];self.title=@"全局动画曲线与速率";self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];self.view.backgroundColor=DGPageBackground();_curve=[DGCurveView new];_curve.points=Points();[_curve addTarget:self action:@selector(curveChanged) forControlEvents:UIControlEventValueChanged];[self.view addSubview:_curve];_values=Label(12,UIFontWeightRegular);_values.textAlignment=NSTextAlignmentCenter;[self.view addSubview:_values];_speedLabel=Label(15,UIFontWeightMedium);[self.view addSubview:_speedLabel];_speed=[UISlider new];_speed.minimumValue=.2;_speed.maximumValue=4;double speed=[NSUserDefaults.standardUserDefaults doubleForKey:@"douglass.animation.speed"];_speed.value=speed>=.2?speed:.8;[_speed addTarget:self action:@selector(speedChanged) forControlEvents:UIControlEventValueChanged];[self.view addSubview:_speed];UIStackView *buttons=[UIStackView new];buttons.tag=90;buttons.axis=UILayoutConstraintAxisHorizontal;buttons.distribution=UIStackViewDistributionFillEqually;for(NSString *name in @[@"标准",@"线性",@"缓出",@"回弹",@"数值"]){UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];[button setTitle:name forState:UIControlStateNormal];[button addTarget:self action:@selector(preset:) forControlEvents:UIControlEventTouchUpInside];[buttons addArrangedSubview:button];}[self.view addSubview:buttons];_demo=[[UIView alloc]initWithFrame:CGRectMake(0,0,32,32)];_demo.backgroundColor=UIColor.systemTealColor;_demo.layer.cornerRadius=16;[self.view addSubview:_demo];self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"预览" style:UIBarButtonItemStylePlain target:self action:@selector(preview)];[self curveChanged];[self speedChanged];}
 - (void)viewDidLayoutSubviews{[super viewDidLayoutSubviews];CGFloat width=self.view.bounds.size.width,top=self.view.safeAreaInsets.top;_curve.frame=CGRectMake(16,top+12,width-32,MIN(width-32,320));_values.frame=CGRectMake(16,CGRectGetMaxY(_curve.frame),width-32,30);[self.view viewWithTag:90].frame=CGRectMake(12,CGRectGetMaxY(_values.frame)+8,width-24,44);_speedLabel.frame=CGRectMake(24,CGRectGetMaxY([self.view viewWithTag:90].frame)+18,width-48,26);_speed.frame=CGRectMake(24,CGRectGetMaxY(_speedLabel.frame)+8,width-48,34);_demo.center=CGPointMake(40,CGRectGetMaxY(_speed.frame)+60);}
 - (void)close{[self dismissViewControllerAnimated:YES completion:^{[NSNotificationCenter.defaultCenter postNotificationName:@"DGResumePlayback" object:nil];}];}
 - (void)curveChanged{[NSUserDefaults.standardUserDefaults setObject:_curve.points forKey:@"douglass.animation.points"];NSArray *p=_curve.points;_values.text=[NSString stringWithFormat:@"(%.2f, %.2f)   (%.2f, %.2f)",[p[0]doubleValue],[p[1]doubleValue],[p[2]doubleValue],[p[3]doubleValue]];}
@@ -53,7 +54,10 @@ static UIWindow *DGRefreshWindow(){
 }
 void DGApplyDisplayLinkRate(CADisplayLink *link,UIView *view){
  if(!link)return;UIScreen *screen=view.window.windowScene.screen?:DGRefreshWindow().windowScene.screen?:UIScreen.mainScreen;
- if([NSUserDefaults.standardUserDefaults boolForKey:@"douglass.force120"]){float rate=MIN(120,screen.maximumFramesPerSecond);link.preferredFrameRateRange=CAFrameRateRangeMake(rate,rate,rate);}else link.preferredFrameRateRange=CAFrameRateRangeDefault;
+ const BOOL force=[NSUserDefaults.standardUserDefaults boolForKey:@"douglass.force120"]&&screen.maximumFramesPerSecond>=120;
+ const float maximum=MIN(force?120:80,screen.maximumFramesPerSecond);
+ const float minimum=force?maximum:MIN(30,maximum);
+ link.preferredFrameRateRange=CAFrameRateRangeMake(minimum,maximum,maximum);
 }
 @interface DGRefreshRate:NSObject
 @property(nonatomic,strong) CADisplayLink *link;
@@ -73,16 +77,18 @@ static DGRefreshRate *refresh;
 void DGRefreshRateSuspend(void){[refresh.link invalidate];refresh.link=nil;[refresh.pulse removeFromSuperview];refresh.pulse=nil;refresh.sampleStart=0;refresh.frames=0;refresh.observedFPS=0;}
 NSString *DGRefreshRateStatus(void){
  UIScreen *screen=DGRefreshWindow().windowScene.screen?:UIScreen.mainScreen;NSInteger maximum=screen.maximumFramesPerSecond;
- if(maximum<120)return [NSString stringWithFormat:@"此屏幕上限 %ldHz，无法请求 120Hz",(long)maximum];
- if(![NSUserDefaults.standardUserDefaults boolForKey:@"douglass.force120"])return @"关闭时跟随系统 ProMotion；开启持续请求高刷";
+ if(maximum<120)return [NSString stringWithFormat:@"此屏幕上限 %ldHz",(long)maximum];
+ if(![NSUserDefaults.standardUserDefaults boolForKey:@"douglass.force120"])return @"应用界面最高请求 80Hz";
  NSString *rate=refresh.observedFPS>0?[NSString stringWithFormat:@"界面回调约 %.0ffps",refresh.observedFPS]:@"界面回调测量中";
  return [NSString stringWithFormat:@"%@ · %@%@",rate,DGRefreshPiPStatus(),NSProcessInfo.processInfo.lowPowerModeEnabled?@" · 省电模式可能限频":@""];
 }
 void DGRefreshRateApply(void){
  static dispatch_once_t once;dispatch_once(&once,^{refresh=[DGRefreshRate new];});
- BOOL enabled=UIApplication.sharedApplication.applicationState==UIApplicationStateActive&&[NSUserDefaults.standardUserDefaults boolForKey:@"douglass.force120"];
+ UIWindow *window=DGRefreshWindow();
+ BOOL enabled=UIApplication.sharedApplication.applicationState==UIApplicationStateActive&&
+    (window.windowScene.screen?:UIScreen.mainScreen).maximumFramesPerSecond>=120&&
+    [NSUserDefaults.standardUserDefaults boolForKey:@"douglass.force120"];
  if(!enabled)DGRefreshRateSuspend();else{
-  UIWindow *window=DGRefreshWindow();
   if(window&&!refresh.pulse){refresh.pulse=[[DGRefreshPulse alloc]initWithFrame:CGRectMake(2,window.safeAreaInsets.top+2,2,2)];refresh.pulse.userInteractionEnabled=NO;refresh.pulse.isAccessibilityElement=NO;refresh.pulse.accessibilityElementsHidden=YES;refresh.pulse.backgroundColor=UIColor.clearColor;refresh.pulse.opaque=NO;refresh.pulse.alpha=.005;refresh.pulse.contentScaleFactor=1;}
   if(window&&refresh.pulse.superview!=window)[window addSubview:refresh.pulse];
   if(!refresh.link){refresh.link=[CADisplayLink displayLinkWithTarget:refresh selector:@selector(tick:)];[refresh.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];}
