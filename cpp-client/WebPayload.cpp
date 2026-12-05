@@ -382,7 +382,20 @@ WebCommentPage readWebComments(WebValue data,const DanmakuCatalog &catalog,std::
         comment.authorID=any(user,{"sec_uid","sec_user_id"}).text();
         comment.authorUID=accountUID(user);
         comment.avatar=address(user["avatar_thumb"]);
-        comment.replyToID=stableID(row["reply_to_reply_id"]);if(comment.replyToID=="0")comment.replyToID.clear();comment.replyToAuthor=any(row,{"reply_to_reply_user","reply_to_user","reply_user"})["nickname"].text();
+        comment.replyToID=stableID(row["reply_to_reply_id"]);if(comment.replyToID=="0")comment.replyToID.clear();
+        const auto recipient=any(row,{"reply_to_reply_user","reply_to_user","reply_user"});
+        comment.replyToAuthor=recipient["nickname"].text();
+        comment.replyToAuthorID=firstText({recipient["sec_uid"],recipient["sec_user_id"]});
+        comment.replyToAuthorUID=accountUID(recipient);
+        const auto extras=any(row,{"text_extra","textExtra"}).decoded();
+        for(std::size_t i=0;i<std::min<std::size_t>(extras.size(),64)&&extras.kind()==WebKind::array;++i){
+            const auto extra=extras.at(i);
+            auto sec=firstText({extra["sec_uid"],extra["sec_user_id"]});
+            auto uid=accountUID(extra);
+            const auto start=extra["start"].number(),end=extra["end"].number();
+            if((sec.empty()&&uid.empty())||!std::isfinite(start)||!std::isfinite(end)||start<0||end<=start||end>comment.text.size())continue;
+            comment.mentions.push_back({static_cast<std::size_t>(start),static_cast<std::size_t>(end),std::move(sec),std::move(uid)});
+        }
         comment.liked=row["user_digged"].number()!=0;comment.likes=count(row["digg_count"]);comment.replies=count(row["reply_comment_total"]);comment.timestamp=count(row["create_time"]);comment.location=row["ip_label"].text();
         auto preview=any(row,{"reply_comment","reply_comments","replyComment"}).decoded();
         for(std::size_t i=0;i<std::min<std::size_t>(preview.size(),12)&&preview.kind()==WebKind::array;++i){
