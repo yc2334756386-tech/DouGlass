@@ -189,9 +189,6 @@ void DGSuspendPrerolls(void){DGPrewarmAllowed=NO;for(DGPrepared *prepared in Pla
 void DGDeferPrerolls(void){DGPrewarmAllowed=NO;}
 static NSString *PlayerURL(const Work &work){NSString *identifier=Text(work.id);NSURL *file=DGCacheLocalVideo(identifier)?:DGPlaybackResumeLocalVideo(identifier);return file.absoluteString?:Text(work.play);}
 static NSString *PoolKey(const Work &work){return [NSString stringWithFormat:@"%@|%@",Text(work.id),PlayerURL(work)];}
-static AVAudioTimePitchAlgorithm VideoPitchAlgorithm(){
- return DGVideoPitchFollowsRate()?AVAudioTimePitchAlgorithmVarispeed:AVAudioTimePitchAlgorithmTimeDomain;
-}
 static BOOL MatchesPreparation(DGPrepared *prepared,AVAudioTimePitchAlgorithm algorithm){
  return prepared&&!prepared.retired&&prepared.item.status!=AVPlayerItemStatusFailed
      &&[prepared.item.audioTimePitchAlgorithm isEqualToString:algorithm];
@@ -208,7 +205,7 @@ static DGPrepared *PreparedForWork(const Work &work,AVAudioTimePitchAlgorithm al
 static DGPrepared *Obtain(const Work &work,bool exclusive=false){
  if(work.play.empty())return nil;
  NSString *key=PoolKey(work);
- AVAudioTimePitchAlgorithm algorithm=VideoPitchAlgorithm();
+ AVAudioTimePitchAlgorithm algorithm=AVAudioTimePitchAlgorithmTimeDomain;
  DGPrepared *prepared=PreparedForWork(work,algorithm);
  BOOL occupied=exclusive&&prepared.leases>0;
  if(occupied)prepared=nil;
@@ -876,7 +873,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
 }
 - (void)stagePreparedVideo {
  if(_core.state().active||_player||_work.photo()||_work.play.empty()||_core.state().backgroundMode)return;
- DGPrepared *prepared=PreparedForWork(_work,VideoPitchAlgorithm());
+ DGPrepared *prepared=PreparedForWork(_work,AVAudioTimePitchAlgorithmTimeDomain);
  if(!prepared||prepared.leases||prepared.retired||prepared.needsBeginning||!prepared.warmed)return;
  // Attach only a prepared source during the transition.
  [self attach:prepared position:0];
@@ -889,7 +886,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
   return;
  }
  if(_core.state().active||_player||_work.photo()||_work.isLive||_work.play.empty()||_core.state().appInactive||_core.state().backgroundMode)return;
- if(!PreparedForWork(_work,VideoPitchAlgorithm()))Obtain(_work);
+ if(!PreparedForWork(_work,AVAudioTimePitchAlgorithmTimeDomain))Obtain(_work);
 }
 - (void)recover {
  if(!NSThread.isMainThread){__weak DGFeedCell *weak=self;dispatch_async(dispatch_get_main_queue(),^{[weak recover];});return;}
@@ -901,7 +898,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  DGDiagnostic(@"playback.retry",[NSString stringWithFormat:@"attempt=%u local=%d",plan.attempt,local]);
  if([_holdDiagnostics active])[_holdDiagnostics event:@"retry" detail:[NSString stringWithFormat:@"attempt=%u",plan.attempt]];
  DGPrepared *old=_prepared;
- AVAudioTimePitchAlgorithm algorithm=old.item.audioTimePitchAlgorithm?:VideoPitchAlgorithm();
+ AVAudioTimePitchAlgorithm algorithm=old.item.audioTimePitchAlgorithm?:AVAudioTimePitchAlgorithmTimeDomain;
  DGPrepared *replacement=[[DGPrepared alloc]initWithURL:url pitchAlgorithm:algorithm];
  [self attach:replacement position:pos];
  // A failed pooled item must never be offered to the next cell or prewarmed again.
@@ -986,11 +983,6 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
 - (void)active:(BOOL)value {
  if(!NSThread.isMainThread){__weak DGFeedCell *weak=self;dispatch_async(dispatch_get_main_queue(),^{[weak active:value];});return;}
  if(!value){if(_core.state().active)[self stopGalleryMotion];_galleryAutoMotionPage=NSNotFound;_galleryLiveGlass.hidden=YES;}
- if(value&&!_core.state().active&&!_core.state().backgroundMode&&_observedItem&&
-     ![_observedItem.audioTimePitchAlgorithm isEqualToString:VideoPitchAlgorithm()]){
-  _core.remember([self currentPlaybackPosition]);
-  [self detach];
- }
  BOOL changed=_core.state().active!=value;_core.activate(value);DGUpdateGalleryWake();if(value&&!_core.state().backgroundMode){if(!_work.photo()&&!_player&&!_work.id.empty())[self attach:Obtain(_work,true) position:_core.state().lastPlaybackTime];else if(_work.photo()&&!_musicPlayer)[self attachPhotoSound:_core.state().lastPlaybackTime];}if(value&&!_core.state().paused)[self showLoadingIndicatorIfNeeded];else [self cancelLoadingIndicator];if(!value||_core.state().backgroundMode||_core.state().pagingMotion)[_ambient item:nil imageView:nil];else if(!_work.photo())[_ambient item:_observedItem imageView:nil];[_ambient active:value&&!_core.state().paused&&!_core.state().backgroundMode&&!_core.state().pagingMotion];if(_work.photo()&&value&&!_core.state().backgroundMode)[self loadPhotos];if(_work.photo()&&value&&!_core.state().backgroundMode)[_ambient item:nil imageView:_images.count?_images[MIN((NSUInteger)MAX(0,_photoIndex),_images.count-1)]:_cover];[self syncDanmakuPlayback];if(![_musicAvatar.layer animationForKey:@"album-spin"]){CABasicAnimation *spin=[CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];spin.fromValue=@0;spin.toValue=@(M_PI*2);spin.duration=9;spin.repeatCount=HUGE_VALF;[_musicAvatar.layer addAnimation:spin forKey:@"album-spin"];}DGFreezeLayer(_musicAvatar.layer,!value||_core.state().paused||_core.state().backgroundMode);
  if(value&&!_core.state().paused){
   if(_core.state().backgroundMode)return;

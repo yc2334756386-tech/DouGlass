@@ -4,6 +4,8 @@
 static NSString *const DGLightLevel=@"douglass.appearance.light";
 static NSString *const DGDarkLevel=@"douglass.appearance.dark";
 static NSString *const DGGlassLevel=@"douglass.appearance.glass";
+static NSString *const DGAppearanceMode=@"douglass.appearance";
+static constexpr CGFloat DGLightDefault=.50,DGDarkDefault=0,DGGlassDefault=.38;
 static char DGSurfaceKey,DGGlassKey;
 CGFloat DGAppearanceLevel(NSString *key,CGFloat fallback){
  id value=[NSUserDefaults.standardUserDefaults objectForKey:key];
@@ -11,14 +13,14 @@ CGFloat DGAppearanceLevel(NSString *key,CGFloat fallback){
  return std::isfinite(level)?std::clamp(level,0.,1.):fallback;
 }
 UIUserInterfaceStyle DGPreferredStyle(void) {
- switch([NSUserDefaults.standardUserDefaults integerForKey:@"douglass.appearance"]){
+ switch([NSUserDefaults.standardUserDefaults integerForKey:DGAppearanceMode]){
   case 1:return UIUserInterfaceStyleLight;
   case 2:return UIUserInterfaceStyleUnspecified;
   default:return UIUserInterfaceStyleDark;
  }
 }
 UIColor *DGSurfaceColor(BOOL card,CGFloat alpha){
- const CGFloat light=DGAppearanceLevel(DGLightLevel,.50),dark=DGAppearanceLevel(DGDarkLevel,0);
+ const CGFloat light=DGAppearanceLevel(DGLightLevel,DGLightDefault),dark=DGAppearanceLevel(DGDarkLevel,DGDarkDefault);
  return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
   if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return [UIColor colorWithWhite:dark*.25+(card?.12:0) alpha:alpha];
   const CGFloat base=.60+light*.35+(card?.047:0);
@@ -45,7 +47,7 @@ void DGUnstyleSurface(UIView *view){
 void DGStyleGlass(UIVisualEffectView *view,BOOL card){
  if(!view)return;
  objc_setAssociatedObject(view,&DGGlassKey,@(card),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
- const CGFloat level=DGAppearanceLevel(DGGlassLevel,.38);
+ const CGFloat level=DGAppearanceLevel(DGGlassLevel,DGGlassDefault);
  view.contentView.backgroundColor=DGSurfaceColor(YES,card?.28+level*.66:level*.68);
 }
 UIColor *DGSelectedControlBackground(void) {
@@ -92,7 +94,7 @@ void DGApplyAppearance(void) {
 @property(nonatomic,copy) NSDictionary *profile;
 @end
 @implementation DGAppearanceSettings {
- UIScrollView *_scroll;
+ UIScrollView *_scroll,*_previewScroll;
  UIView *_preview;
  DGImage *_avatar;
  UILabel *_name,*_bio;
@@ -101,6 +103,7 @@ void DGApplyAppearance(void) {
  UISegmentedControl *_tabs,*_modes;
  NSArray<UISlider *> *_sliders;
  NSArray<UILabel *> *_captions;
+ UIButton *_reset;
 }
 - (void)viewDidLoad {
  [super viewDidLoad];
@@ -108,7 +111,6 @@ void DGApplyAppearance(void) {
  self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
  DGStyleSurface(self.view,NO,1);
  _scroll=[UIScrollView new];
- _scroll.alwaysBounceVertical=YES;
  [self.view addSubview:_scroll];
  _preview=[UIView new];
  _preview.layer.cornerRadius=26;
@@ -116,6 +118,12 @@ void DGApplyAppearance(void) {
  _preview.clipsToBounds=YES;
  DGStyleSurface(_preview,YES,1);
  [_scroll addSubview:_preview];
+ _previewScroll=[UIScrollView new];
+ _previewScroll.alwaysBounceVertical=YES;
+ _previewScroll.showsVerticalScrollIndicator=YES;
+ _previewScroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+ [_preview addSubview:_previewScroll];
+ [_scroll.panGestureRecognizer requireGestureRecognizerToFail:_previewScroll.panGestureRecognizer];
  _avatar=[DGImage new];
  _avatar.contentMode=UIViewContentModeScaleAspectFill;
  _avatar.clipsToBounds=YES;
@@ -123,24 +131,26 @@ void DGApplyAppearance(void) {
  _avatar.tintColor=UIColor.secondaryLabelColor;
  _avatar.placeholderImage=[UIImage systemImageNamed:@"person.crop.circle.fill"];
  [_avatar remote:Text(String(self.profile[@"avatar"]))];
- [_preview addSubview:_avatar];
+ [_previewScroll addSubview:_avatar];
  _name=Label(21,UIFontWeightBold);
  NSString *nickname=Text(String(self.profile[@"nickname"]));
  _name.text=nickname.length?nickname:@"个人主页";
- [_preview addSubview:_name];
+ [_previewScroll addSubview:_name];
  _bio=Label(12,UIFontWeightRegular);
  _bio.textColor=UIColor.secondaryLabelColor;
  NSString *signature=Text(String(self.profile[@"signature"]));
  _bio.text=signature.length?signature:@"作品、喜欢和收藏";
- [_preview addSubview:_bio];
+ [_previewScroll addSubview:_bio];
  NSMutableArray *tiles=[NSMutableArray array];
- for(NSString *symbol in @[@"play.rectangle",@"photo.on.rectangle",@"music.note"]){
+ for(NSString *symbol in @[@"play.rectangle",@"photo.on.rectangle",@"music.note",
+                           @"photo.on.rectangle",@"play.rectangle",@"music.note",
+                           @"music.note",@"photo.on.rectangle",@"play.rectangle"]){
   UIImageView *tile=[[UIImageView alloc]initWithImage:[UIImage systemImageNamed:symbol]];
   tile.tintColor=UIColor.secondaryLabelColor;
   tile.contentMode=UIViewContentModeCenter;
   tile.layer.cornerRadius=8;
   DGStyleSurface(tile,NO,1);
-  [_preview addSubview:tile];
+  [_previewScroll addSubview:tile];
   [tiles addObject:tile];
  }
  _tiles=tiles.copy;
@@ -150,11 +160,12 @@ void DGApplyAppearance(void) {
  _tabs.selectedSegmentIndex=0;
  [_tabsGlass.contentView addSubview:_tabs];
  _modes=[[UISegmentedControl alloc]initWithItems:@[@"深色",@"浅色",@"自动"]];
- _modes.selectedSegmentIndex=std::clamp([NSUserDefaults.standardUserDefaults integerForKey:@"douglass.appearance"],(NSInteger)0,(NSInteger)2);
+ _modes.selectedSegmentIndex=std::clamp([NSUserDefaults.standardUserDefaults integerForKey:DGAppearanceMode],(NSInteger)0,(NSInteger)2);
  [_modes addTarget:self action:@selector(modeChanged) forControlEvents:UIControlEventValueChanged];
  [_scroll addSubview:_modes];
  NSMutableArray *sliders=[NSMutableArray array],*captions=[NSMutableArray array];
  NSArray *keys=@[DGLightLevel,DGDarkLevel,DGGlassLevel],*labels=@[@"浅色亮度",@"深色亮度",@"玻璃色调"];
+ const CGFloat defaults[]={DGLightDefault,DGDarkDefault,DGGlassDefault};
  for(NSUInteger index=0;index<keys.count;++index){
   UILabel *caption=Label(15,UIFontWeightSemibold);
   caption.text=labels[index];
@@ -164,7 +175,7 @@ void DGApplyAppearance(void) {
   slider.continuous=YES;
   slider.minimumValue=0;
   slider.maximumValue=1;
-  slider.value=DGAppearanceLevel(keys[index],index==0?.50:index==1?0:.38);
+  slider.value=DGAppearanceLevel(keys[index],defaults[index]);
   slider.accessibilityIdentifier=keys[index];
   slider.accessibilityLabel=labels[index];
   NSString *min=index==2?@"square.on.square":@"sun.min";
@@ -178,6 +189,13 @@ void DGApplyAppearance(void) {
   [sliders addObject:slider];
  }
  _sliders=sliders.copy;_captions=captions.copy;
+ _reset=[UIButton buttonWithType:UIButtonTypeSystem];
+ [_reset setTitle:@"重置默认" forState:UIControlStateNormal];
+ [_reset addTarget:self action:@selector(resetDefaults) forControlEvents:UIControlEventTouchUpInside];
+ DGStyleSurface(_reset,YES,1);
+ _reset.layer.cornerRadius=18;
+ [_scroll addSubview:_reset];
+ [self updateBrightnessControls];
 }
 - (void)viewDidLayoutSubviews {
  [super viewDidLayoutSubviews];
@@ -185,31 +203,54 @@ void DGApplyAppearance(void) {
  const CGFloat width=MIN(470,self.view.bounds.size.width-36);
  const CGFloat left=(self.view.bounds.size.width-width)*.5;
  _preview.frame=CGRectMake(left,14,width,244);
+ _previewScroll.frame=_preview.bounds;
  _avatar.frame=CGRectMake(16,16,50,50);
  _name.frame=CGRectMake(78,17,width-96,26);
  _bio.frame=CGRectMake(78,44,width-96,18);
  const CGFloat tileWidth=(width-44)/3;
- for(NSUInteger index=0;index<_tiles.count;++index)_tiles[index].frame=CGRectMake(16+index*(tileWidth+6),87,tileWidth,135);
+ for(NSUInteger index=0;index<_tiles.count;++index)
+  _tiles[index].frame=CGRectMake(16+(index%3)*(tileWidth+6),87+(index/3)*141,tileWidth,135);
+ _previewScroll.contentSize=CGSizeMake(width,87+((_tiles.count+2)/3)*141+53);
  _tabsGlass.frame=CGRectMake(16,181,width-32,42);
  _tabs.frame=CGRectInset(_tabsGlass.bounds,5,5);
  _modes.frame=CGRectMake(left,278,width,34);
+ CGFloat y=333;
  for(NSUInteger index=0;index<_sliders.count;++index){
-  const CGFloat y=333+index*79;
+  if(_sliders[index].hidden)continue;
   _captions[index].frame=CGRectMake(left+2,y,width-4,21);
   _sliders[index].frame=CGRectMake(left,y+26,width,39);
+  y+=79;
  }
- _scroll.contentSize=CGSizeMake(self.view.bounds.size.width,587);
+ _reset.frame=CGRectMake(left,y+3,width,44);
+ _scroll.contentSize=CGSizeMake(self.view.bounds.size.width,CGRectGetMaxY(_reset.frame)+24);
+}
+- (void)updateBrightnessControls {
+ const NSInteger mode=_modes.selectedSegmentIndex;
+ const BOOL dark=mode==0||(mode==2&&self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark);
+ _sliders[0].hidden=_captions[0].hidden=dark;
+ _sliders[1].hidden=_captions[1].hidden=!dark;
+ [self.view setNeedsLayout];
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+ [super traitCollectionDidChange:previous];
+ if(_sliders.count&&[previous hasDifferentColorAppearanceComparedToTraitCollection:self.traitCollection])[self updateBrightnessControls];
 }
 - (void)modeChanged{
- [NSUserDefaults.standardUserDefaults setInteger:_modes.selectedSegmentIndex forKey:@"douglass.appearance"];
- _preview.overrideUserInterfaceStyle=UIUserInterfaceStyleUnspecified;
+ [NSUserDefaults.standardUserDefaults setInteger:_modes.selectedSegmentIndex forKey:DGAppearanceMode];
+ [self updateBrightnessControls];
  DGApplyAppearance();
 }
 - (void)levelChanged:(UISlider *)slider{
- NSString *key=slider.accessibilityIdentifier;
- [NSUserDefaults.standardUserDefaults setDouble:slider.value forKey:key];
- if([key isEqualToString:DGLightLevel])_preview.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
- else if([key isEqualToString:DGDarkLevel])_preview.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+ if(slider.hidden)return;
+ [NSUserDefaults.standardUserDefaults setDouble:slider.value forKey:slider.accessibilityIdentifier];
+ DGApplyAppearance();
+}
+- (void)resetDefaults {
+ NSUserDefaults *preferences=NSUserDefaults.standardUserDefaults;
+ for(NSString *key in @[DGLightLevel,DGDarkLevel,DGGlassLevel])[preferences removeObjectForKey:key];
+ [_sliders[0] setValue:DGLightDefault animated:YES];
+ [_sliders[1] setValue:DGDarkDefault animated:YES];
+ [_sliders[2] setValue:DGGlassDefault animated:YES];
  DGApplyAppearance();
 }
 - (void)close{[self dismissViewControllerAnimated:YES completion:nil];}

@@ -421,19 +421,19 @@ static UIColor *DGReplyLinkColor(void) {
 - (void)setThreadConnectionAbove:(BOOL)above below:(BOOL)below depth:(NSUInteger)depth {
     _lineAbove=above;_lineBelow=below;
     _threadPath.hidden=!above&&!below;
-    const NSUInteger indent=MIN(depth,3);
-    if(indent){
-        _leading.constant=69+indent*11;
+    const BOOL childReply=depth>0;
+    if(childReply){
+        _leading.constant=96+(MIN(depth,3)-1)*12;
         _avatarWidth.constant=_avatarHeight.constant=22;
         _avatar.layer.cornerRadius=11;
     }
-    _bodyLeading.constant=indent?8:11;
-    _avatarTop.constant=_stackTop.constant=indent?5:14;
-    _stackBottom.constant=indent?-5:-13;
-    _stack.spacing=indent?5:8;
-    _name.font=[UIFont systemFontOfSize:indent?11:12 weight:UIFontWeightSemibold];
-    _body.font=[UIFont systemFontOfSize:indent?13:15];
-    _meta.font=[UIFont systemFontOfSize:indent?10:11];
+    _bodyLeading.constant=childReply?8:11;
+    _avatarTop.constant=_stackTop.constant=childReply?5:14;
+    _stackBottom.constant=childReply?-5:-13;
+    _stack.spacing=childReply?5:7;
+    _name.font=[UIFont systemFontOfSize:childReply?11:12 weight:UIFontWeightSemibold];
+    _body.font=[UIFont systemFontOfSize:childReply?13:15];
+    _meta.font=[UIFont systemFontOfSize:childReply?10:11];
     [self setNeedsLayout];
 }
 - (void)setWorkAuthor:(BOOL)workAuthor {
