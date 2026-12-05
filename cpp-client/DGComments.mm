@@ -3,6 +3,11 @@
 #import "DGDiagnostics.h"
 #import "DGImageMotion.h"
 #import "DGAnimation.h"
+#import "DGFeedCache.h"
+#import "DGAccountPage.h"
+#import "DGCommentUpload.h"
+#import <PhotosUI/PhotosUI.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #include <unordered_map>
 #include "InteractionState.hpp"
@@ -423,7 +428,7 @@ static UIColor *DGReplyLinkColor(void) {
     _threadPath.hidden=!above&&!below;
     const BOOL childReply=depth>0;
     if(childReply){
-        _leading.constant=96+(MIN(depth,3)-1)*12;
+        _leading.constant=104+(MIN(depth,3)-1)*12;
         _avatarWidth.constant=_avatarHeight.constant=22;
         _avatar.layer.cornerRadius=11;
     }
@@ -656,7 +661,7 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     return links.copy;
 }
 
-@interface DGComments () <UITableViewDataSource,UITableViewDelegate,UIGestureRecognizerDelegate>
+@interface DGComments () <UITableViewDataSource,UITableViewDelegate,UIGestureRecognizerDelegate,UITextFieldDelegate,PHPickerViewControllerDelegate>
 @end
 @implementation DGComments {
     DGBridge *_bridge;
@@ -681,6 +686,18 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     UIActivityIndicatorView *_loadSpinner;
     douglass::CommentList _comments;
     std::unordered_map<std::string,DGReplyState> _replyStates;
+    UIVisualEffectView *_commentComposer;
+    UITextField *_commentInput;
+    UIButton *_commentSend;
+    UIButton *_commentAlbum;
+    UIStackView *_commentChoices;
+    NSString *_replyParent,*_replyTarget,*_viewerUID;
+    NSMutableSet<NSString *> *_pendingCommentActions;
+    NSMutableArray<NSDictionary *> *_draftMentions;
+    NSUInteger _mentionRequest;
+    BOOL _postingComment,_loadingCommentPhotos;
+    NSArray<NSData *> *_commentPhotos;
+    NSMutableArray<NSDictionary *> *_uploadedCommentPhotos;
 }
 - (instancetype)initWithBridge:(DGBridge *)bridge work:(NSString *)work parent:(NSString *)parent {
     if((self=[super init])) { _bridge=bridge; _workID=work.copy; _parent=parent.copy; } return self;
@@ -767,6 +784,29 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     [_footer addSubview:_loadSpinner];
     _empty=Label(14,UIFontWeightRegular); _empty.textColor=UIColor.secondaryLabelColor; _empty.textAlignment=NSTextAlignmentCenter; _empty.numberOfLines=0;
     _table.backgroundView=_empty; [self loadMore];
+    _pendingCommentActions=[NSMutableSet set];
+    _draftMentions=[NSMutableArray array];
+    if(![DGCurrentFeedScope() isEqualToString:@"anonymous"])_viewerUID=DGCurrentFeedScope();
+    _commentComposer=Glass(21);
+    _commentInput=[UITextField new];
+    _commentInput.font=[UIFont systemFontOfSize:15];
+    _commentInput.placeholder=@"发条评论，和大家一起讨论";
+    _commentInput.returnKeyType=UIReturnKeySend;
+    _commentInput.delegate=self;
+    [_commentInput addTarget:self action:@selector(commentTextChanged) forControlEvents:UIControlEventEditingChanged];
+    UIButton *mention=Symbol(@"at",self,@selector(beginCommentMention));mention.tag=1;
+    UIButton *emoji=Symbol(@"face.smiling",self,@selector(showCommentEmoji));emoji.tag=2;
+    _commentSend=Symbol(@"arrow.up.circle.fill",self,@selector(sendComment));_commentSend.tag=3;
+    _commentAlbum=Symbol(@"photo",self,@selector(chooseCommentPhotos));_commentAlbum.tag=4;_commentAlbum.accessibilityLabel=@"添加评论图片";
+    for(UIView *control in @[_commentInput,mention,emoji,_commentSend,_commentAlbum])[_commentComposer.contentView addSubview:control];
+    [self.view addSubview:_commentComposer];
+    _commentChoices=[UIStackView new];
+    _commentChoices.distribution=UIStackViewDistributionFillEqually;
+    _commentChoices.spacing=3;
+    DGStyleSurface(_commentChoices,YES,1);
+    _commentChoices.layer.cornerRadius=13;
+    _commentChoices.hidden=YES;
+    [self.view addSubview:_commentChoices];
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews]; CGRect b=self.view.bounds; CGFloat width=b.size.width; _backdrop.frame=b;_backdropBlur.frame=b;_backdropShade.frame=b;
@@ -778,11 +818,226 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     _webRead.frame=CGRectMake(152,68,MIN(132,MAX(0,width-168)),30);
     _separator.frame=CGRectMake(20,header-4,MAX(0,width-40),.5);
     _table.frame=CGRectMake(0,header,width,MAX(0,b.size.height-header));
-    _table.contentInset=UIEdgeInsetsMake(0,0,MAX(12,self.view.safeAreaInsets.bottom),0);
+    CGFloat bottom=MAX(12,self.view.safeAreaInsets.bottom);
+    _commentComposer.hidden=[NSUserDefaults.standardUserDefaults objectForKey:@"douglass.comments.write"]&&
+        ![NSUserDefaults.standardUserDefaults boolForKey:@"douglass.comments.write"];
+    _commentChoices.hidden=_commentComposer.hidden||!_commentChoices.arrangedSubviews.count;
+    if(!_commentComposer.hidden){
+        CGFloat y=MIN(b.size.height-bottom,CGRectGetMinY(self.view.keyboardLayoutGuide.layoutFrame))-51;
+        _commentComposer.frame=CGRectMake(10,MAX(header,y),MAX(0,width-20),44);
+        CGFloat composerWidth=CGRectGetWidth(_commentComposer.bounds);
+        _commentInput.frame=CGRectMake(13,0,MAX(0,composerWidth-178),44);
+        _commentAlbum.frame=CGRectMake(composerWidth-163,0,38,44);
+        for(NSInteger index=1;index<=3;++index)
+            [_commentComposer.contentView viewWithTag:index].frame=CGRectMake(composerWidth-125+(index-1)*41,0,41,44);
+        _commentChoices.frame=CGRectMake(10,CGRectGetMinY(_commentComposer.frame)-40,composerWidth,36);
+        bottom=MAX(bottom,b.size.height-CGRectGetMinY(_commentComposer.frame)+6+(_commentChoices.hidden?0:40));
+    }
+    _table.contentInset=UIEdgeInsetsMake(0,0,bottom,0);
     if(_previewOpen&&!_previewUserMoved&&!_table.dragging&&!_table.decelerating)[self restorePreviewPosition];
 }
 - (void)updateAppearance{_backdropShade.backgroundColor=DGCommentBackground();}
-- (void)close { if(self.closeAction)self.closeAction(); }
+- (BOOL)textFieldShouldReturn:(UITextField *)field {[self sendComment];return NO;}
+- (void)setCommentChoices:(NSArray<NSDictionary *> *)choices symbol:(BOOL)symbol {
+    for(UIView *view in _commentChoices.arrangedSubviews)[view removeFromSuperview];
+    for(NSDictionary *choice in choices){
+        UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+        NSString *text=choice[@"name"]?:choice[@"nickname"];
+        [button setTitle:text forState:UIControlStateNormal];
+        button.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+        __weak DGComments *weak=self;
+        [button addAction:[UIAction actionWithHandler:^(__kindof UIAction *action){
+            DGComments *panel=weak;
+            if(!panel)return;
+            NSString *draft=panel->_commentInput.text?:@"";
+            if(symbol)panel->_commentInput.text=[draft stringByAppendingString:text];
+            else{
+                NSRange marker=[draft rangeOfString:@"@" options:NSBackwardsSearch];
+                if(marker.location==NSNotFound)return;
+                NSString *token=[@"@" stringByAppendingString:text];
+                panel->_commentInput.text=[[draft substringToIndex:marker.location] stringByAppendingFormat:@"%@ ",token];
+                [panel->_draftMentions addObject:@{@"token":token,@"uid":choice[@"uid"]?:@"",@"sec":choice[@"sec"]?:@""}];
+            }
+            [panel setCommentChoices:@[] symbol:NO];
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [_commentChoices addArrangedSubview:button];
+    }
+    _commentChoices.hidden=!choices.count;
+    [self.view setNeedsLayout];
+}
+- (void)beginCommentMention {
+    _commentInput.text=[(_commentInput.text?:@"") stringByAppendingString:@"@"];
+    [_commentInput becomeFirstResponder];
+    [self commentTextChanged];
+}
+- (void)openOfficialCommentMedia {
+    if(_postingComment||self.parentViewController.presentedViewController||
+       [_workID rangeOfString:@"^[0-9]{8,24}$" options:NSRegularExpressionSearch].location==NSNotFound)return;
+    [self.view endEditing:YES];
+    NSString *path=[NSString stringWithFormat:@"/%@/%@",self.photoWork?@"note":@"video",_workID];
+    [self.parentViewController presentViewController:DGMakeAccountPage(@"作品评论 · 抖音官网",path,nil) animated:YES completion:nil];
+}
+- (void)chooseCommentPhotos {
+    if(_postingComment||_loadingCommentPhotos)return;
+    PHPickerConfiguration *config=[[PHPickerConfiguration alloc]initWithPhotoLibrary:PHPhotoLibrary.sharedPhotoLibrary];
+    config.filter=PHPickerFilter.imagesFilter;
+    config.selectionLimit=9;
+    config.selection=PHPickerConfigurationSelectionOrdered;
+    PHPickerViewController *picker=[[PHPickerViewController alloc]initWithConfiguration:config];
+    picker.delegate=self;
+    [self.view endEditing:YES];
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    if(!results.count)return;
+    _loadingCommentPhotos=YES;_commentSend.enabled=NO;
+    NSMutableArray *selected=[NSMutableArray arrayWithCapacity:results.count];
+    for(PHPickerResult *result in results)[selected addObject:NSNull.null];
+    dispatch_group_t group=dispatch_group_create();
+    for(NSUInteger index=0;index<results.count;++index){
+        dispatch_group_enter(group);
+        [results[index].itemProvider loadDataRepresentationForTypeIdentifier:UTTypeImage.identifier completionHandler:^(NSData *data,NSError *error){
+            NSData *jpeg=nil;
+            CGImageSourceRef source=data?CGImageSourceCreateWithData((__bridge CFDataRef)data,nullptr):nullptr;
+            if(source){
+                NSDictionary *options=@{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                    (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,(__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@1600};
+                CGImageRef thumbnail=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+                if(thumbnail){jpeg=UIImageJPEGRepresentation([UIImage imageWithCGImage:thumbnail],.80);CGImageRelease(thumbnail);}
+                CFRelease(source);
+            }
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(jpeg.length)selected[index]=jpeg;
+                dispatch_group_leave(group);
+            });
+        }];
+    }
+    __weak DGComments *weak=self;
+    dispatch_group_notify(group,dispatch_get_main_queue(),^{
+        DGComments *panel=weak;
+        if(!panel)return;
+        panel->_loadingCommentPhotos=NO;panel->_commentSend.enabled=YES;
+        [selected removeObject:NSNull.null];
+        if(!selected.count){DGToast(panel,@"无法读取所选图片");return;}
+        panel->_commentPhotos=selected.copy;
+        panel->_uploadedCommentPhotos=[NSMutableArray array];
+        panel->_commentAlbum.tintColor=UIColor.systemPinkColor;
+        panel->_commentAlbum.accessibilityValue=[NSString stringWithFormat:@"已选 %lu 张",(unsigned long)selected.count];
+        DGToast(panel,panel->_commentAlbum.accessibilityValue);
+    });
+}
+- (void)uploadCommentPhotosForScope:(NSString *)scope completion:(DGResult)completion {
+    if(![scope isEqualToString:DGCurrentFeedScope()]){completion(nil,@"账号已变更");return;}
+    if(_uploadedCommentPhotos.count>=_commentPhotos.count){completion(@{@"images":_uploadedCommentPhotos.copy?:@[]},nil);return;}
+    __weak DGComments *weak=self;
+    DGUploadCommentImage(_bridge,_commentPhotos[_uploadedCommentPhotos.count],^(NSDictionary *image,NSString *error){
+        DGComments *panel=weak;
+        if(!panel)return;
+        if(error||!image){completion(nil,error?:@"图片上传失败");return;}
+        if(![scope isEqualToString:DGCurrentFeedScope()]){completion(nil,@"账号已变更");return;}
+        [panel->_uploadedCommentPhotos addObject:image];
+        [panel uploadCommentPhotosForScope:scope completion:completion];
+    });
+}
+- (void)commentTextChanged {
+    NSString *draft=_commentInput.text?:@"";
+    const NSUInteger request=++_mentionRequest;
+    NSRange at=[draft rangeOfString:@"@" options:NSBackwardsSearch];
+    if(at.location==NSNotFound){[self setCommentChoices:@[] symbol:NO];return;}
+    NSString *query=[draft substringFromIndex:NSMaxRange(at)];
+    if(query.length>32||[query hasSuffix:@" "]){[self setCommentChoices:@[] symbol:NO];return;}
+    if(!query.length&&!_viewerUID.length)return;
+    __weak DGComments *weak=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,200*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        DGComments *panel=weak;
+        if(!panel||request!=panel->_mentionRequest)return;
+        NSString *operation=query.length?@"searchUsers":@"following";
+        NSDictionary *parameters=query.length?@{@"kw":query,@"cursor":@"0",@"_backgroundSearch":@YES}:
+            @{@"uid":panel->_viewerUID?:@"",@"cursor":@"0",@"_backgroundSearch":@YES};
+        [panel->_bridge request:operation parameters:parameters completion:^(NSDictionary *result,NSString *error){
+            DGComments *self=weak;
+            if(!self||request!=self->_mentionRequest||error)return;
+            NSMutableArray *candidates=[NSMutableArray array];
+            for(NSDictionary *person in Array(result[@"items"])){
+                if(String(person[@"nickname"]).empty()||String(person[@"uid"]).empty())continue;
+                [candidates addObject:person];
+                if(candidates.count==4)break;
+            }
+            [self setCommentChoices:candidates symbol:NO];
+        }];
+    });
+}
+- (void)showCommentEmoji {
+    ++_mentionRequest;
+    NSMutableArray *choices=[NSMutableArray array];
+    for(NSString *emoji in @[@"👍",@"🌹",@"😂",@"👏",@"❤️",@"😊",@"😭",@"🤔"])
+        [choices addObject:@{@"name":emoji}];
+    [self setCommentChoices:_commentChoices.hidden?choices:@[] symbol:YES];
+}
+- (void)replyToParent:(NSString *)parent target:(NSString *)target author:(NSString *)author {
+    if(_commentComposer.hidden||_postingComment)return;
+    _replyParent=parent;_replyTarget=target;
+    _commentInput.placeholder=[@"回复 " stringByAppendingString:author?:@""];
+    [_commentInput becomeFirstResponder];
+}
+- (void)sendComment {
+    NSString *text=[_commentInput.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if(_commentComposer.hidden||(!text.length&&!_commentPhotos.count)||_postingComment||_loadingCommentPhotos)return;
+    _postingComment=YES;_commentSend.enabled=NO;
+    NSString *parent=_replyParent?:@"",*target=_replyTarget?:@"";
+    NSString *scope=DGCurrentFeedScope();
+    NSMutableArray *mentions=[NSMutableArray array];
+    for(NSDictionary *mention in _draftMentions){
+        NSRange range=[text rangeOfString:mention[@"token"]];
+        if(range.location!=NSNotFound)[mentions addObject:@{
+            @"start":@(range.location),@"end":@(NSMaxRange(range)),@"type":@0,
+            @"user_id":mention[@"uid"],@"sec_uid":mention[@"sec"]
+        }];
+    }
+    __weak DGComments *weak=self;
+    DGResult publishedResult=^(NSDictionary *result,NSString *error){
+        DGComments *self=weak;
+        if(!self)return;
+        self->_postingComment=NO;self->_commentSend.enabled=YES;
+        if(![scope isEqualToString:DGCurrentFeedScope()])return;
+        auto published=DGNativeComments(result);
+        if(error||!published||published->empty()){DGToast(self,error?:@"平台未确认发布，请刷新核对");return;}
+        if(self->_commentPhotos.count&&Number(result[@"acceptedImages"])!=(long long)self->_commentPhotos.count)
+            DGToast(self,@"抖音返回的图片数量与选择不一致，请刷新核对");
+        self->_commentPhotos=nil;self->_uploadedCommentPhotos=nil;
+        self->_commentAlbum.tintColor=UIColor.labelColor;self->_commentAlbum.accessibilityValue=nil;
+        [self.view endEditing:YES];
+        if([[self->_commentInput.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] isEqualToString:text]){
+            self->_commentInput.text=@"";[self->_draftMentions removeAllObjects];
+            self->_replyParent=nil;self->_replyTarget=nil;self->_commentInput.placeholder=@"发条评论，和大家一起讨论";
+        }
+        [self setCommentChoices:@[] symbol:NO];
+        NSString *identifier=Text(published->front().id);
+        if(parent.length){
+            auto &thread=self->_replyStates[String(parent)];
+            thread.items.appendCommentPage(std::span<const Comment>(*published));
+            thread.expanded=true;thread.arrange(String(parent));
+            [self reloadThread:parent];
+        }else{
+            self->_comments.appendCommentPage(std::span<const Comment>(*published));
+            [self->_table reloadData];
+        }
+        [self focusComment:identifier parent:parent.length?parent:nil];
+    };
+    [self uploadCommentPhotosForScope:scope completion:^(NSDictionary *upload,NSString *error){
+        DGComments *panel=weak;
+        if(!panel)return;
+        if(error){publishedResult(nil,error);return;}
+        [panel->_bridge request:@"commentPublish" parameters:@{
+            @"id":panel->_workID,@"text":text,@"parent":parent,@"target":target,@"mentions":mentions,@"images":upload[@"images"]?:@[]
+        } completion:publishedResult];
+    }];
+}
+- (void)close {
+    [self.view endEditing:YES];
+    if(self.closeAction)self.closeAction();
+}
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{if(![gesture isKindOfClass:UIPanGestureRecognizer.class])return YES;CGPoint velocity=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];return velocity.y>0&&velocity.y>fabs(velocity.x);}
 - (void)dragHandle:(UIPanGestureRecognizer *)gesture {
     if(!self.dragAction)return;
@@ -1161,6 +1416,64 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
         [self advanceFocus];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {return(NSInteger)_comments.size();}
+- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)path point:(CGPoint)point {
+    if(_commentComposer.hidden||path.section<0||path.section>=(NSInteger)_comments.size())return nil;
+    const auto &root=_comments[path.section];
+    auto thread=_replyStates.find(root.id);
+    if(path.row>0&&(thread==_replyStates.end()||path.row>(NSInteger)thread->second.rows.size()))return nil;
+    const Comment &row=path.row?thread->second.atRow(path.row):root;
+    NSString *parent=Text(root.id),*identifier=Text(row.id),*author=Text(row.author);
+    const BOOL nested=path.row>0,liked=row.liked;
+    const BOOL mine=_viewerUID.length&&String(_viewerUID)==row.authorUID;
+    __weak DGComments *weak=self;
+    return [UIContextMenuConfiguration configurationWithIdentifier:identifier previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested){
+        UIAction *reply=[UIAction actionWithTitle:@"回复" image:[UIImage systemImageNamed:@"arrowshape.turn.up.left"] identifier:nil handler:^(__kindof UIAction *action){
+            [weak replyToParent:parent target:nested?identifier:nil author:author];
+        }];
+        UIAction *like=[UIAction actionWithTitle:liked?@"取消点赞":@"点赞" image:[UIImage systemImageNamed:liked?@"heart.fill":@"heart"] identifier:nil handler:^(__kindof UIAction *action){
+            [weak mutateComment:identifier parent:parent nested:nested delete:NO add:!liked];
+        }];
+        NSMutableArray *actions=[NSMutableArray arrayWithArray:@[reply,like]];
+        if(mine){
+            UIAction *remove=[UIAction actionWithTitle:@"删除" image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(__kindof UIAction *action){
+                DGComments *panel=weak;
+                if(!panel)return;
+                UIAlertController *confirm=[UIAlertController alertControllerWithTitle:@"删除这条评论？" message:nil preferredStyle:UIAlertControllerStyleAlert];
+                [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+                [confirm addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *alert){
+                    [weak mutateComment:identifier parent:parent nested:nested delete:YES add:NO];
+                }]];
+                [panel presentViewController:confirm animated:YES completion:nil];
+            }];
+            remove.attributes=UIMenuElementAttributesDestructive;
+            [actions addObject:remove];
+        }
+        return [UIMenu menuWithChildren:actions];
+    }];
+}
+- (void)mutateComment:(NSString *)identifier parent:(NSString *)parent nested:(BOOL)nested delete:(BOOL)remove add:(BOOL)add {
+    if(!identifier.length||[_pendingCommentActions containsObject:identifier])return;
+    [_pendingCommentActions addObject:identifier];
+    NSString *scope=DGCurrentFeedScope();
+    __weak DGComments *weak=self;
+    [_bridge request:remove?@"commentDelete":@"commentLike" parameters:@{@"id":_workID,@"cid":identifier,@"add":@(add)} completion:^(NSDictionary *result,NSString *error){
+        DGComments *panel=weak;
+        if(!panel)return;
+        [panel->_pendingCommentActions removeObject:identifier];
+        if(![scope isEqualToString:DGCurrentFeedScope()])return;
+        if(error||![result[@"ok"] boolValue]){DGToast(panel,error?:@"平台未确认操作");return;}
+        auto thread=panel->_replyStates.find(String(parent));
+        if(nested&&thread==panel->_replyStates.end())return;
+        auto &list=nested?thread->second.items:panel->_comments;
+        if(remove){
+            if(!list.erase(String(identifier)))return;
+            [panel->_rowHeights removeObjectForKey:identifier];
+            if(nested)thread->second.arrange(String(parent));
+            else panel->_replyStates.erase(String(parent));
+        }else if(!list.setLiked(String(identifier),add))return;
+        [panel->_table reloadData];
+    }];
+}
 - (NSString *)heightKey:(NSIndexPath *)path{
  if(path.section<0||(std::size_t)path.section>=_comments.size())return nil;const Comment &parent=_comments[path.section];if(path.row==0)return Text(parent.id);
  auto state=_replyStates.find(parent.id);if(state==_replyStates.end()||path.row<1)return nil;if((std::size_t)path.row<=state->second.rows.size())return Text(state->second.atRow(path.row).id);return [Text(parent.id)stringByAppendingString:@":footer"];
@@ -1229,8 +1542,19 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     cell.saveImageAction=^(DGCommentImage *image){
         DGComments *self=weakSelf;
         if(!self)return;
-        if(image.stillMotionURL.length)DGConfirmCommentStillSave(self,image.image);
-        else DGConfirmMediaSave(self,image.sourceURL,nil,image.isGIF);
+        if(image.stillMotionURL.length){DGConfirmCommentStillSave(self,image.image);return;}
+        if(self->_commentComposer.hidden){DGConfirmMediaSave(self,image.sourceURL,nil,image.isGIF);return;}
+        UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"图片与表情包" message:nil preferredStyle:UIAlertControllerStyleAlert];
+        NSString *url=image.sourceURL;
+        const BOOL gif=image.isGIF;
+        [menu addAction:[UIAlertAction actionWithTitle:@"保存到相册" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            DGConfirmMediaSave(weakSelf,url,nil,gif);
+        }]];
+        [menu addAction:[UIAlertAction actionWithTitle:@"在官网收藏表情包" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            [weakSelf openOfficialCommentMedia];
+        }]];
+        [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:menu animated:YES completion:nil];
     };
     cell.copyAction=^(NSString *text){DGComments *self=weakSelf;if(self)DGConfirmTextCopy(self,text,@"复制这条评论？",@"评论已复制");};
     return cell;

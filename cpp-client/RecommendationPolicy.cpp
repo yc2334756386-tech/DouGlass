@@ -7,7 +7,7 @@
 namespace douglass {
 bool RecommendationPolicy::observe(FeedInterest interest) {
     if(interest.workID.empty()||(interest.authorID.empty()&&interest.musicID.empty()&&interest.topics.empty()))return false;
-    if(!history_.empty()&&history_.front().workID==interest.workID)return false;
+    if(!history_.empty()&&history_.front().workID==interest.workID&&history_.front().strength==interest.strength)return false;
     std::erase_if(history_,[&](const auto &entry){return entry.workID==interest.workID;});
     history_.push_front(std::move(interest));
     if(history_.size()>historyLimit)history_.pop_back();
@@ -21,7 +21,7 @@ std::vector<std::size_t> RecommendationPolicy::order(std::span<const FeedInteres
     std::unordered_map<std::string,int> authors,music,topics;
     int recency=0;
     for(const auto &entry:history_){
-        const int weight=recency++<16?2:1;
+        const int weight=(recency++<16?2:1)*std::clamp(entry.strength,1,3);
         if(!entry.authorID.empty())authors[entry.authorID]+=weight;
         if(!entry.musicID.empty())music[entry.musicID]+=weight;
         for(const auto &topic:entry.topics)topics[topic]+=weight;
@@ -41,9 +41,14 @@ std::vector<std::size_t> RecommendationPolicy::order(std::span<const FeedInteres
     for(std::size_t slot=0;slot<indices.size();slot+=4){
         const auto last=std::min(indices.size(),slot+5);
         std::size_t best=slot;
+        const auto rank=[&](std::size_t position){
+            const auto &author=candidates[indices[position]].authorID;
+            const bool repeated=slot>0&&!author.empty()&&author==candidates[indices[slot-1]].authorID;
+            return scores[indices[position]]-(repeated?12:0);
+        };
         for(auto candidate=slot+1;candidate<last;++candidate)
-            if(scores[indices[candidate]]>scores[indices[best]])best=candidate;
-        if(best!=slot&&scores[indices[best]]>=scores[indices[slot]]+3)
+            if(rank(candidate)>rank(best))best=candidate;
+        if(best!=slot&&rank(best)>=rank(slot)+3)
             std::rotate(indices.begin()+slot,indices.begin()+best,indices.begin()+best+1);
     }
     return indices;

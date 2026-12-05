@@ -15,6 +15,7 @@ douglass::FeedInterest WorkInterest(NSDictionary *record){
  interest.workID=String(record[@"id"]);
  interest.authorID=String(record[@"authorID"]);if(interest.authorID.empty())interest.authorID=String(record[@"authorUID"]);
  interest.musicID=String(record[@"musicID"]);
+ interest.strength=[record[@"collected"]boolValue]?3:[record[@"liked"]boolValue]?2:1;
  NSString *caption=Text(String(record[@"caption"]));
  if(![caption containsString:@"#"])return interest;
  static NSRegularExpression *tag;static dispatch_once_t once;
@@ -38,6 +39,7 @@ void ReadInterests(){
   id entry=saved[i-1];
   if(![entry isKindOfClass:NSDictionary.class])continue;
   douglass::FeedInterest interest{String(entry[@"id"]),String(entry[@"authorID"]),String(entry[@"musicID"]),{}};
+  interest.strength=(int)std::clamp(Number(entry[@"strength"]),1LL,3LL);
   for(id topic in Array(entry[@"topics"])){
    if(interest.topics.size()>=6)break;
    if([topic isKindOfClass:NSString.class]&&[topic length]<=40)interest.topics.push_back(String(topic));
@@ -52,7 +54,7 @@ void FlushInterests(){
  for(const auto &entry:Interests.history()){
   NSMutableArray *topics=[NSMutableArray arrayWithCapacity:entry.topics.size()];
   for(const auto &topic:entry.topics)[topics addObject:Text(topic)];
-  [saved addObject:@{@"id":Text(entry.workID),@"authorID":Text(entry.authorID),@"musicID":Text(entry.musicID),@"topics":topics}];
+  [saved addObject:@{@"id":Text(entry.workID),@"authorID":Text(entry.authorID),@"musicID":Text(entry.musicID),@"topics":topics,@"strength":@(entry.strength)}];
  }
  [NSUserDefaults.standardUserDefaults setObject:saved forKey:InterestsKey()];
 }

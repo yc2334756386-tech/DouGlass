@@ -325,6 +325,55 @@
         const data=await get('/aweme/v1/web/follow/feed/',{cursor,level:'1',count:'20',pull_type:cursor==='0'?'0':'2'});
         return page(data,data.data||data.aweme_list,data.cursor,data.has_more);
       }
+      if(operation==='commentUploadAuth'){
+        await writeReady();
+        const data=await get('/aweme/v1/web/comment/upload/auth/',{content_type:'0'},{strict:true});
+        if(!data.access_key||!data.secret_key||!data.session_token||!data.service_id)throw new Error('抖音未返回上传凭证');
+        return {access:String(data.access_key),secret:String(data.secret_key),token:String(data.session_token),service:String(data.service_id),time:Number(data.current_time)||0};
+      }
+      if(operation==='commentPublish'||operation==='commentLike'||operation==='commentDelete'){
+        await writeReady();
+        const digits=value=>/^\d{1,25}$/.test(String(value||''));
+        if(!digits(params.id))throw new Error('作品标识无效');
+        if(operation==='commentPublish'){
+          const text=String(params.text||'').trim();
+          const images=Array.isArray(params.images)?params.images:[];
+          if(text.length>500||(!text&&!images.length))throw new Error('请输入评论或添加图片');
+          if(images.length>9||images.some(image=>!image?.uri||image.width<=0||image.height<=0||!image.format))throw new Error('评论图片无效');
+          const body=new URLSearchParams({aweme_id:params.id,text,text_extra:JSON.stringify(Array.isArray(params.mentions)?params.mentions:[]),comment_send_celltime:'0',comment_video_celltime:'0'});
+          if(digits(params.parent)){body.set('reply_id',params.parent);body.set('reply_to_reply_id',digits(params.target)?params.target:'0');}
+          if(images.length){
+            for(const [field,key] of [['image_uri_list','uri'],['image_widths','width'],['image_heights','height'],['image_formats','format']])
+              body.set(field,images.map(image=>String(image[key])).join(','));
+            body.set('paste_edit_method','non_paste');
+            body.set('one_level_comment_rank','-1');
+          }
+          const data=await post('/aweme/v1/web/comment/publish',{app_name:'aweme',enter_from:'video_detail',previous_page:'video_detail'},body.toString(),{strict:true});
+          if(!data.comment||!digits(data.comment.cid_str||data.comment.cid))throw new Error('平台未确认发布，请刷新核对');
+          return {ok:true,acceptedImages:Array.isArray(data.comment.image_list)?data.comment.image_list.length:0,commentPayload:{comments:[data.comment]}};
+        }
+        if(!digits(params.cid))throw new Error('评论标识无效');
+        const query={cid:params.cid,channel_id:'0',app_name:'aweme'};
+        if(operation==='commentLike'){
+          Object.assign(query,{aweme_id:params.id,digg_type:params.add?'1':'0',item_type:'0'});
+          await post('/aweme/v1/web/comment/digg',query,new URLSearchParams(query).toString(),{strict:true});
+        }else await post('/aweme/v1/web/comment/delete',query,'',{strict:true});
+        return {ok:true};
+      }
+      if(operation==='danmakuPublish'||operation==='danmakuDelete'){
+        await writeReady();
+        if(operation==='danmakuDelete'){
+          if(!/^\d{1,25}$/.test(String(params.id||'')))throw new Error('弹幕标识无效');
+          await post('/aweme/v1/web/danmaku/delete_v2/',{app_name:'aweme',format:'json',user_type:'1',danmaku_id:params.id},'',{strict:true});
+          return {ok:true};
+        }
+        const text=String(params.text||'').trim();
+        if(!text||text.length>100||!/^\d{1,25}$/.test(String(params.id||'')))throw new Error('请输入 1 到 100 个字符');
+        const data=await post('/aweme/v1/web/danmaku/post_v2/',{item_id:params.id,offset_time:String(Math.max(0,Math.floor(Number(params.offset)||0))),text,user_id:'',enter_from:'video_detail',previous_page:'video_detail'},'',{strict:true});
+        const identifier=id(data.danmaku?.danmaku_id||data.data?.danmaku_id||data.danmaku_id);
+        if(!/^\d{1,25}$/.test(identifier))throw new Error('平台未返回弹幕标识，请刷新核对');
+        return {ok:true,id:identifier};
+      }
       if(operation==='comments'){
         const attempt=Number(params.nativeAttempt||1),expectedCount=cursor==='0'?Number(params.expectedCount)||0:0;
         const common={aweme_id:params.id,cursor,count:'20',item_type:'0'};

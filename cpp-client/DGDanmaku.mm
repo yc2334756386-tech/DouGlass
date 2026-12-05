@@ -51,8 +51,11 @@ static UIColor *DGCharcoalInk(CGFloat lineHeight){
 - (instancetype)initWithFrame:(CGRect)frame{if((self=[super initWithFrame:frame]))[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshRateChanged) name:@"DGRefreshRateChanged" object:nil];return self;}
 - (void)refreshRateChanged{DGApplyDisplayLinkRate(_clock,self);}
 - (NSString *)textAtPoint:(CGPoint)point{
+ return [self labelAtPoint:point].plain;
+}
+- (DGDanmakuLabel *)labelAtPoint:(CGPoint)point{
  if(!CGRectContainsPoint(self.bounds,point))return nil;
- for(DGDanmakuLabel *label in self.subviews.reverseObjectEnumerator){CALayer *layer=label.layer.presentationLayer?:label.layer;if(CGRectContainsPoint(CGRectInset(layer.frame,-6,-5),point))return label.plain;}return nil;
+ for(DGDanmakuLabel *label in self.subviews.reverseObjectEnumerator){CALayer *layer=label.layer.presentationLayer?:label.layer;if(CGRectContainsPoint(CGRectInset(layer.frame,-6,-5),point))return label;}return nil;
 }
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event{if(self.hidden||self.alpha<.01||!self.userInteractionEnabled)return nil;return [self textAtPoint:point].length?self:nil;}
 - (void)adaptive:(BOOL)enabled playing:(BOOL)playing{

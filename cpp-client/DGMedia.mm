@@ -275,7 +275,9 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  DGAmbient *_ambient;UIPanGestureRecognizer *_railShield,*_moreShield;NSCache *_frameCache;
  UIActivityIndicatorView *_loadingSpinner;UILabel *_elapsed,*_totalTime;UIButton *_expandCaption;BOOL _captionExpanded;BOOL _backgroundSoundState;UITapGestureRecognizer *_danmakuTap,*_commentCloseTap;NSString *_tappedDanmaku;
  DGPhotoNavigator *_photoNavigator;Work _work;DGImage *_cover,*_avatar,*_musicAvatar;UIImageView *_photoBrowse;UIScrollView *_photos;NSMutableArray<DGImage*> *_images;
- UIView *_shade,*_danmakuViewport;DGDanmakuOverlay *_danmaku;CAGradientLayer *_gradient;UILabel *_author,*_following,*_caption,*_metadata,*_photoCount,*_likeCount,*_commentCount,*_collectCount,*_pause,*_message,*_speedText,*_previewTime;
+ UIView *_shade,*_captionDim,*_danmakuViewport;DGDanmakuOverlay *_danmaku;CAGradientLayer *_gradient;UILabel *_author,*_following,*_caption,*_metadata,*_photoCount,*_likeCount,*_commentCount,*_collectCount,*_pause,*_message,*_speedText,*_previewTime;
+ UIButton *_sendDanmaku;
+ BOOL _danmakuWritePending;
  UIVisualEffectView *_speedBadge;
  UIImpactFeedbackGenerator *_boostFeedback;
  UIVisualEffectView *_rail,*_moreGlass,*_photoGlass,*_previewGlass;UIButton *_avatarButton,*_likeButton,*_commentButton,*_collectButton,*_fillButton,*_moreButton,*_musicButton;UIImageView *_previewImage;
@@ -305,7 +307,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  _danmaku=[DGDanmakuOverlay new];__weak DGDanmakuOverlay *contrastOverlay=_danmaku;__weak DGAmbient *contrastAmbient=_ambient;_danmaku.samplingChanged=^(BOOL enabled){[contrastAmbient adaptive:enabled];};_ambient.contrastReady=^(UIImage *white,UIImage *black){[contrastOverlay whiteMask:white blackMask:black];};_danmaku.clipsToBounds=YES;_danmakuTap=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(copyDanmaku:)];_danmakuTap.delegate=self;[_danmaku addGestureRecognizer:_danmakuTap];_danmakuViewport=[UIView new];
  _danmakuViewport.clipsToBounds=YES;
  [_danmakuViewport addSubview:_danmaku];
- [self.contentView addSubview:_danmakuViewport];_shade=[UIView new];_shade.userInteractionEnabled=NO;_gradient=[CAGradientLayer layer];_gradient.colors=@[(id)UIColor.clearColor.CGColor,(id)[UIColor colorWithWhite:0 alpha:.75].CGColor];[_shade.layer addSublayer:_gradient];[self.contentView addSubview:_shade];
+ _captionDim=[UIView new];_captionDim.backgroundColor=[UIColor colorWithWhite:0 alpha:.23];_captionDim.userInteractionEnabled=NO;_captionDim.alpha=0;[self.contentView addSubview:_captionDim];[self.contentView addSubview:_danmakuViewport];_shade=[UIView new];_shade.userInteractionEnabled=NO;_gradient=[CAGradientLayer layer];_gradient.colors=@[(id)UIColor.clearColor.CGColor,(id)[UIColor colorWithWhite:0 alpha:.75].CGColor];[_shade.layer addSublayer:_gradient];[self.contentView addSubview:_shade];_sendDanmaku=Symbol(@"text.bubble",self,@selector(editDanmaku));_sendDanmaku.accessibilityLabel=@"发弹幕";[self.contentView addSubview:_sendDanmaku];
  _author=Label(17,UIFontWeightSemibold);_author.userInteractionEnabled=NO;_following=Label(11,UIFontWeightMedium);_following.text=@"正在关注";_following.textColor=[UIColor colorWithWhite:1 alpha:.78];_following.hidden=YES;[self.contentView addSubview:_following];
  _caption=Label(14,UIFontWeightRegular);_caption.numberOfLines=3;_caption.userInteractionEnabled=YES;[_caption addGestureRecognizer:[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(copyCaption:)]];
  _expandCaption=[UIButton buttonWithType:UIButtonTypeSystem];_expandCaption.titleLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];_expandCaption.tintColor=UIColor.whiteColor;[_expandCaption setTitle:@"展开 ﹀" forState:UIControlStateNormal];[_expandCaption addTarget:self action:@selector(expandCaption) forControlEvents:UIControlEventTouchUpInside];[self.contentView addSubview:_expandCaption];_elapsed=Label(10,UIFontWeightRegular);_totalTime=Label(10,UIFontWeightRegular);_totalTime.textAlignment=NSTextAlignmentRight;[self.contentView addSubview:_elapsed];[self.contentView addSubview:_totalTime];_metadata=Label(11,UIFontWeightRegular);_metadata.textColor=[UIColor colorWithWhite:1 alpha:.64];for(UIView *v in @[_author,_caption,_metadata])[self.contentView addSubview:v];
@@ -365,6 +367,9 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
 - (void)layoutSubviews {
  [super layoutSubviews];CGRect b=self.contentView.bounds;if(_mediaHeight>0)b.size.height=_mediaHeight;CGFloat w=b.size.width,h=b.size.height,bottom=_compact?4:MAX(self.safeAreaInsets.bottom,14),top=MAX(self.safeAreaInsets.top,18)+65;
  [CATransaction begin];[CATransaction setDisableActions:YES];CGRect media=b;if(_compact){media.origin.y=MAX(self.safeAreaInsets.top,18)+45;media.size.height=MAX(80,b.size.height-media.origin.y-6);}_playerLayer.frame=media;_backgroundStill.frame=media;[self applyVideoGravity];[CATransaction commit];_loadingSpinner.center=CGPointMake(CGRectGetMidX(media),CGRectGetMidY(media));_ambient.frame=b;_cover.frame=media;_photoBrowse.frame=media;_photos.frame=media;_photos.contentSize=CGSizeMake(w*_images.count,_photos.bounds.size.height);for(NSUInteger i=0;i<_images.count;++i)_images[i].frame=CGRectMake(i*w,0,w,_photos.bounds.size.height);if(_work.photo()&&w>0&&!_photoNavigator.browsing&&!_photos.tracking&&!_photos.dragging&&!_photos.decelerating&&fabs(_photos.contentOffset.x-_photoIndex*w)>.5)_photos.contentOffset=CGPointMake(_photoIndex*w,0);
+ _captionDim.frame=b;_captionDim.alpha=_captionExpanded&&!_compact&&!_cleanScreen?1:0;
+ _sendDanmaku.frame=CGRectMake(w-64,top+8,44,44);
+ _sendDanmaku.hidden=_compact||_cleanScreen||_work.photo()||![self danmakuWritingEnabled]||_danmaku.hidden;
  _shade.frame=CGRectMake(0,MAX(0,h-260),w,260);_gradient.frame=_shade.bounds;CGFloat tw=MAX(80,MIN(w-103,680));CGFloat line=_caption.font.lineHeight;BOOL hasCaption=douglass::hasVisibleCaption(_work.caption);CGFloat full=hasCaption?ceil([Text(_work.caption)boundingRectWithSize:CGSizeMake(tw,CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:_caption.font} context:nil].size.height):0;BOOL expandable=full>line*3+1;CGFloat ch=_captionExpanded?full:MIN(full,line*3);_caption.numberOfLines=_captionExpanded?0:3;CGFloat expansion=expandable?22:0;_expandCaption.hidden=!expandable||_compact||_cleanScreen;[_expandCaption setTitle:_captionExpanded?@"收起 ︿":@"展开 ﹀" forState:UIControlStateNormal];
  _musicAvatar.frame=CGRectMake(20,h-bottom-56,22,22);_musicButton.frame=CGRectMake(49,h-bottom-60,tw-29,30);_metadata.frame=CGRectMake(20,CGRectGetMinY(_musicAvatar.frame)-23,tw,18);_expandCaption.frame=CGRectMake(20,CGRectGetMinY(_metadata.frame)-expansion-4,64,expansion);_caption.frame=CGRectMake(20,CGRectGetMinY(_metadata.frame)-ch-expansion-7,tw,ch);_author.frame=CGRectMake(20,hasCaption?CGRectGetMinY(_caption.frame)-30:CGRectGetMinY(_metadata.frame)-33,tw,26);_following.frame=CGRectMake(20,MAX(0,CGRectGetMinY(_author.frame)-21),tw,17);_following.hidden=_compact||_cleanScreen||!douglass::isFollowing(_work.followStatus);
  CGFloat textTop=_following.hidden?CGRectGetMinY(_author.frame):CGRectGetMinY(_following.frame);
@@ -1359,7 +1364,77 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  [self finishScrubAt:std::isfinite(duration)&&duration>0?_slider.value*duration:NAN];
 }
 - (void)settingsChanged {[self updateCleanShortcut];_fill=[NSUserDefaults.standardUserDefaults boolForKey:@"douglass.fillPortrait"];[self applyVideoGravity];[self configurePiP];[self setNeedsLayout];[self emojiReady];BOOL state=DGBackgroundAudioEnabled();if(_backgroundSoundState!=state){_backgroundSoundState=state;[UIView transitionWithView:_fillButton duration:.25 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{[self->_fillButton setImage:[UIImage systemImageNamed:state?@"headphones.circle.fill":@"headphones"] forState:UIControlStateNormal];} completion:nil];[UIView animateWithDuration:.12 animations:^{self->_fillButton.transform=CGAffineTransformMakeScale(1.15,1.15);} completion:^(BOOL done){[UIView animateWithDuration:.18 animations:^{self->_fillButton.transform=CGAffineTransformIdentity;}];}];}else [_fillButton setImage:[UIImage systemImageNamed:state?@"headphones.circle.fill":@"headphones"] forState:UIControlStateNormal];id enabled=[NSUserDefaults.standardUserDefaults objectForKey:@"douglass.danmaku"];_danmaku.hidden=_cleanScreen||(enabled&&![enabled boolValue]);if(_danmaku.hidden)[_danmaku.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];if(_core.state().active&&!_core.state().paused&&!_core.boost.active()){if(fabs(_player.rate-_core.state().rate)>.01&&_player.rate>0)_player.rate=_core.state().rate;if(fabs(_musicPlayer.rate-_core.state().rate)>.01&&_musicPlayer.rate>0)_musicPlayer.rate=_core.state().rate;}}
-- (void)copyDanmaku:(UITapGestureRecognizer *)gesture{if(gesture.state!=UIGestureRecognizerStateRecognized)return;NSString *text=_tappedDanmaku;_tappedDanmaku=nil;if(text.length)DGConfirmTextCopy(self.presenter,text,@"复制这条弹幕？",@"弹幕已复制");}
+- (BOOL)danmakuWritingEnabled {
+ id setting=[NSUserDefaults.standardUserDefaults objectForKey:@"douglass.danmaku.write"];
+ return !setting||[setting boolValue];
+}
+- (NSString *)ownDanmakuKey {return [@"douglass.ownDanmaku." stringByAppendingString:DGCurrentFeedScope()];}
+- (BOOL)ownsDanmaku:(NSString *)identifier {
+ return identifier.length&&[[NSUserDefaults.standardUserDefaults arrayForKey:[self ownDanmakuKey]] containsObject:identifier];
+}
+- (void)editDanmaku {
+ if(![self danmakuWritingEnabled]||_danmakuWritePending||_work.photo()||_work.id.empty())return;
+ const auto generation=_generation;
+ const double seconds=[self currentPlaybackPosition];
+ if(!std::isfinite(seconds)||seconds<0)return;
+ UIAlertController *editor=[UIAlertController alertControllerWithTitle:@"发弹幕" message:TimeLabel(seconds) preferredStyle:UIAlertControllerStyleAlert];
+ [editor addTextFieldWithConfigurationHandler:^(UITextField *field){field.placeholder=@"想说点什么";}];
+ [editor addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+ __weak DGFeedCell *weak=self;
+ [editor addAction:[UIAlertAction actionWithTitle:@"发送" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+  DGFeedCell *cell=weak;
+  if(!cell||cell->_generation!=generation)return;
+  [cell writeDanmaku:@"danmakuPublish" parameters:@{@"id":Text(cell->_work.id),@"offset":@(llround(seconds*1000)),@"text":editor.textFields.firstObject.text?:@""}];
+ }]];
+ [self.presenter presentViewController:editor animated:YES completion:nil];
+}
+- (void)writeDanmaku:(NSString *)operation parameters:(NSDictionary *)parameters {
+ if(_danmakuWritePending||![self danmakuWritingEnabled])return;
+ _danmakuWritePending=YES;
+ NSString *key=[self ownDanmakuKey],*scope=DGCurrentFeedScope();
+ __weak DGFeedCell *weak=self;
+ [self.bridge request:operation parameters:parameters completion:^(NSDictionary *result,NSString *error){
+  DGFeedCell *cell=weak;
+  if(!cell)return;
+  cell->_danmakuWritePending=NO;
+  if(![scope isEqualToString:DGCurrentFeedScope()])return;
+  if(error||![result[@"ok"] boolValue]){DGToast(cell.presenter,error?:@"平台未确认操作");return;}
+  NSUserDefaults *preferences=NSUserDefaults.standardUserDefaults;
+  NSMutableArray *identifiers=[[preferences arrayForKey:key] mutableCopy]?:[NSMutableArray array];
+  BOOL sending=[operation isEqualToString:@"danmakuPublish"];
+  NSString *identifier=sending?result[@"id"]:parameters[@"id"];
+  if(sending&&identifier.length){
+   [identifiers removeObject:identifier];[identifiers insertObject:identifier atIndex:0];
+   if(identifiers.count>1000)[identifiers removeLastObject];
+  }else if(identifier.length){
+   [identifiers removeObject:identifier];
+   for(DGDanmakuLabel *label in cell->_danmaku.subviews.copy)
+    if([label.messageID isEqualToString:identifier])[label removeFromSuperview];
+  }
+  [preferences setObject:identifiers forKey:key];
+  cell->_danmakuTimeline.reset();
+  cell->_danmakuItems=@[];
+  DGToast(cell.presenter,sending?@"弹幕已发送":@"弹幕已删除");
+ }];
+}
+- (void)copyDanmaku:(UITapGestureRecognizer *)gesture {
+ if(gesture.state!=UIGestureRecognizerStateRecognized)return;
+ DGDanmakuLabel *label=[_danmaku labelAtPoint:[gesture locationInView:_danmaku]];
+ NSString *text=label.plain?:_tappedDanmaku;
+ _tappedDanmaku=nil;
+ if(!text.length)return;
+ NSString *identifier=label.messageID;
+ if(![self danmakuWritingEnabled]||![self ownsDanmaku:identifier]){
+  DGConfirmTextCopy(self.presenter,text,@"复制这条弹幕？",@"弹幕已复制");
+  return;
+ }
+ UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"自己的弹幕" message:text preferredStyle:UIAlertControllerStyleAlert];
+ [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+ [menu addAction:[UIAlertAction actionWithTitle:@"复制" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){UIPasteboard.generalPasteboard.string=text;}]];
+ __weak DGFeedCell *weak=self;
+ [menu addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){[weak writeDanmaku:@"danmakuDelete" parameters:@{@"id":identifier}];}]];
+ [self.presenter presentViewController:menu animated:YES completion:nil];
+}
 - (void)emojiReady{for(DGDanmakuLabel *label in _danmaku.subviews){DGRenderDanmaku(label,label.plain,label.emoticons);[label refreshAppearance];}[self syncDanmakuPlayback];}
 - (void)syncDanmakuPlayback{
  double speed=_core.danmakuRate([self playbackObservation].activity,_player.rate);
@@ -1406,6 +1481,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
   NSDictionary *row=_danmakuItems[placement.row];
   DGDanmakuLabel *label=[DGDanmakuLabel new];
   label.plain=row[@"text"];
+  label.messageID=Text(String(row[@"id"]));
   label.emoticons=Array(row[@"emoticons"]);
   DGRenderDanmaku(label,label.plain,label.emoticons);
   label.tag=placement.lane;
@@ -1413,6 +1489,11 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
   [label sizeToFit];
   const CGFloat width=MIN(900,label.bounds.size.width);
   label.frame=CGRectMake(area,placement.lane*(font+12),width,font+8);
+  if([self ownsDanmaku:label.messageID]){
+   label.layer.borderWidth=1;
+   label.layer.borderColor=UIColor.systemTealColor.CGColor;
+   label.layer.cornerRadius=4;
+  }
   [_danmaku addSubview:label];
   [UIView animateWithDuration:douglass::danmakuDuration(width,area) delay:0
      options:UIViewAnimationOptionCurveLinear|UIViewAnimationOptionAllowUserInteraction animations:^{

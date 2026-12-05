@@ -27,20 +27,52 @@
  [_web callAsyncJavaScript:@"return window.DGChat ? await window.DGChat.request(action,params) : {error:'消息服务尚未就绪'};" arguments:@{@"action":action,@"params":parameters} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id value,NSError *error){NSDictionary *result=[value isKindOfClass:NSDictionary.class]?value:nil;completion(result,error?@"消息同步暂时失败":result[@"error"]);}];
 }
 @end
+@interface DGOfficialConversation : UIViewController
+@property(nonatomic,strong) DGChatService *service;
+@end
+@implementation DGOfficialConversation {
+    __weak UIView *_previousMount;
+    CGRect _previousFrame;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=@"抖音会话";
+    self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
+    DGStyleSurface(self.view,NO,1);
+    WKWebView *web=self.service.web;
+    _previousMount=web.superview;
+    _previousFrame=web.frame;
+    web.userInteractionEnabled=YES;
+    [self.view addSubview:web];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    self.service.web.frame=UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if(self.service.web.superview!=self.view)return;
+    [self.service.web removeFromSuperview];
+    [_previousMount addSubview:self.service.web];
+    self.service.web.frame=_previousFrame;
+    self.service.web.userInteractionEnabled=NO;
+}
+- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+@end
 @interface DGConversationCell:UITableViewCell
 - (void)record:(NSDictionary *)record;
 @end
 @implementation DGConversationCell{DGImage *_avatar;UILabel *_name,*_preview,*_time,*_badge;BOOL _dotOnly;}
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier{if((self=[super initWithStyle:style reuseIdentifier:identifier])){self.backgroundColor=UIColor.clearColor;_avatar=[DGImage new];_avatar.layer.cornerRadius=25;_avatar.clipsToBounds=YES;_avatar.contentMode=UIViewContentModeScaleAspectFill;_name=Label(16,UIFontWeightSemibold);_preview=Label(13,UIFontWeightRegular);_preview.textColor=UIColor.secondaryLabelColor;_time=Label(11,UIFontWeightRegular);_time.textColor=UIColor.tertiaryLabelColor;_time.textAlignment=NSTextAlignmentRight;_badge=Label(11,UIFontWeightSemibold);_badge.textAlignment=NSTextAlignmentCenter;_badge.textColor=UIColor.whiteColor;_badge.backgroundColor=UIColor.systemRedColor;_badge.layer.cornerRadius=10;_badge.clipsToBounds=YES;for(UIView *view in @[_avatar,_name,_preview,_time,_badge])[self.contentView addSubview:view];}return self;}
-- (void)layoutSubviews{[super layoutSubviews];CGFloat w=self.contentView.bounds.size.width;_avatar.frame=CGRectMake(18,16,50,50);_name.frame=CGRectMake(82,15,w-170,24);_preview.frame=CGRectMake(82,45,w-130,22);_time.frame=CGRectMake(w-92,16,74,20);_badge.frame=_dotOnly?CGRectMake(17,14,9,9):CGRectMake(w-48,47,30,20);_badge.layer.cornerRadius=_dotOnly?4.5:10;}
-- (void)record:(NSDictionary *)record{[_avatar remote:Text(String(record[@"avatar"]))];_name.text=Text(String(record[@"name"]));_preview.text=Text(String(record[@"preview"]));_time.text=Text(String(record[@"time"]));_badge.text=Text(String(record[@"badge"]));BOOL unread=DGInboxConversationUnread(record);_dotOnly=YES;_badge.text=nil;_badge.hidden=!unread||!DGInboxBadgesEnabled();self.accessibilityValue=unread?@"有未读私信":nil;[self setNeedsLayout];}
+- (void)layoutSubviews{[super layoutSubviews];CGFloat w=self.contentView.bounds.size.width;_avatar.frame=CGRectMake(18,16,50,50);_name.frame=CGRectMake(82,15,w-225,24);_preview.frame=CGRectMake(82,45,w-130,22);_time.frame=CGRectMake(w-142,16,124,20);_badge.frame=_dotOnly?CGRectMake(17,14,9,9):CGRectMake(w-48,47,30,20);_badge.layer.cornerRadius=_dotOnly?4.5:10;}
+- (void)record:(NSDictionary *)record{[_avatar remote:Text(String(record[@"avatar"]))];_name.text=Text(String(record[@"name"]));_preview.text=Text(String(record[@"preview"]));NSString *date=DGPublicationDateText(Number(record[@"timestamp"]));_time.text=date.length?date:Text(String(record[@"time"]));_badge.text=Text(String(record[@"badge"]));BOOL unread=DGInboxConversationUnread(record);_dotOnly=YES;_badge.text=nil;_badge.hidden=!unread||!DGInboxBadgesEnabled();self.accessibilityValue=unread?@"有未读私信":nil;[self setNeedsLayout];}
 @end
 @interface DGChatBubble:UITableViewCell
 - (void)record:(NSDictionary *)record;
 @end
-@implementation DGChatBubble{UIStackView *_stack;UIView *_bubble;UILabel *_text;DGImage *_image;NSLayoutConstraint *_left,*_right,*_imageHeight;}
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier{if((self=[super initWithStyle:style reuseIdentifier:identifier])){self.selectionStyle=UITableViewCellSelectionStyleNone;self.backgroundColor=UIColor.clearColor;_bubble=[UIView new];_bubble.layer.cornerRadius=18;_text=Label(16,UIFontWeightRegular);_text.numberOfLines=0;_image=[DGImage new];_image.contentMode=UIViewContentModeScaleAspectFit;_image.clipsToBounds=YES;_image.layer.cornerRadius=12;_stack=[[UIStackView alloc]initWithArrangedSubviews:@[_text,_image]];_stack.axis=UILayoutConstraintAxisVertical;_stack.spacing=8;_bubble.translatesAutoresizingMaskIntoConstraints=NO;_stack.translatesAutoresizingMaskIntoConstraints=NO;[self.contentView addSubview:_bubble];[_bubble addSubview:_stack];_left=[_bubble.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16];_right=[_bubble.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16];_imageHeight=[_image.heightAnchor constraintEqualToConstant:0];[NSLayoutConstraint activateConstraints:@[[_bubble.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:6],[_bubble.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-6],[_bubble.widthAnchor constraintLessThanOrEqualToAnchor:self.contentView.widthAnchor multiplier:.78],[_stack.leadingAnchor constraintEqualToAnchor:_bubble.leadingAnchor constant:13],[_stack.trailingAnchor constraintEqualToAnchor:_bubble.trailingAnchor constant:-13],[_stack.topAnchor constraintEqualToAnchor:_bubble.topAnchor constant:10],[_stack.bottomAnchor constraintEqualToAnchor:_bubble.bottomAnchor constant:-10],_imageHeight]];}return self;}
-- (void)record:(NSDictionary *)record{BOOL mine=[record[@"mine"]boolValue];_left.active=!mine;_right.active=mine;UIColor *mineColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){return traits.userInterfaceStyle==UIUserInterfaceStyleDark?[UIColor colorWithRed:.08 green:.36 blue:.38 alpha:1]:[UIColor colorWithRed:.81 green:.95 blue:.93 alpha:1];}];if(mine)_bubble.backgroundColor=mineColor;else DGStyleSurface(_bubble,YES,1);_text.textColor=UIColor.labelColor;_text.text=Text(String(record[@"text"]));_text.hidden=!_text.text.length;NSString *url=Text(String(record[@"image"]));_image.hidden=!url.length;_imageHeight.constant=url.length?170:0;if([url hasPrefix:@"data:image/"]){NSString *base64=[url componentsSeparatedByString:@","].lastObject;_image.image=[UIImage imageWithData:[[NSData alloc]initWithBase64EncodedString:base64 options:0]];}else[_image remote:url];}
+@implementation DGChatBubble{UIStackView *_stack;UIView *_bubble;UILabel *_text,*_date;DGImage *_image;NSLayoutConstraint *_left,*_right,*_imageHeight;}
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier{if((self=[super initWithStyle:style reuseIdentifier:identifier])){self.selectionStyle=UITableViewCellSelectionStyleNone;self.backgroundColor=UIColor.clearColor;_bubble=[UIView new];_bubble.layer.cornerRadius=18;_text=Label(16,UIFontWeightRegular);_text.numberOfLines=0;_image=[DGImage new];_image.contentMode=UIViewContentModeScaleAspectFit;_image.clipsToBounds=YES;_image.layer.cornerRadius=12;_date=Label(11,UIFontWeightRegular);_date.textColor=UIColor.secondaryLabelColor;_stack=[[UIStackView alloc]initWithArrangedSubviews:@[_text,_image,_date]];_stack.axis=UILayoutConstraintAxisVertical;_stack.spacing=8;_bubble.translatesAutoresizingMaskIntoConstraints=NO;_stack.translatesAutoresizingMaskIntoConstraints=NO;[self.contentView addSubview:_bubble];[_bubble addSubview:_stack];_left=[_bubble.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16];_right=[_bubble.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16];_imageHeight=[_image.heightAnchor constraintEqualToConstant:0];[NSLayoutConstraint activateConstraints:@[[_bubble.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:6],[_bubble.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-6],[_bubble.widthAnchor constraintLessThanOrEqualToAnchor:self.contentView.widthAnchor multiplier:.78],[_stack.leadingAnchor constraintEqualToAnchor:_bubble.leadingAnchor constant:13],[_stack.trailingAnchor constraintEqualToAnchor:_bubble.trailingAnchor constant:-13],[_stack.topAnchor constraintEqualToAnchor:_bubble.topAnchor constant:10],[_stack.bottomAnchor constraintEqualToAnchor:_bubble.bottomAnchor constant:-10],_imageHeight]];}return self;}
+- (void)record:(NSDictionary *)record{BOOL mine=[record[@"mine"]boolValue];_left.active=!mine;_right.active=mine;UIColor *mineColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){return traits.userInterfaceStyle==UIUserInterfaceStyleDark?[UIColor colorWithRed:.08 green:.36 blue:.38 alpha:1]:[UIColor colorWithRed:.81 green:.95 blue:.93 alpha:1];}];if(mine)_bubble.backgroundColor=mineColor;else DGStyleSurface(_bubble,YES,1);_text.textColor=UIColor.labelColor;_text.text=Text(String(record[@"text"]));_text.hidden=!_text.text.length;_date.text=DGPublicationDateText(Number(record[@"timestamp"]));_date.hidden=!_date.text.length;NSString *url=Text(String(record[@"image"]));_image.hidden=!url.length;_imageHeight.constant=url.length?170:0;if([url hasPrefix:@"data:image/"]){NSString *base64=[url componentsSeparatedByString:@","].lastObject;_image.image=[UIImage imageWithData:[[NSData alloc]initWithBase64EncodedString:base64 options:0]];}else[_image remote:url];}
 @end
 @interface DGMessages:UIViewController<UITableViewDataSource,UITableViewDelegate,UITextViewDelegate>
 @property(nonatomic,strong) DGChatService *service;
@@ -57,7 +89,7 @@
  _table.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;_syncSpinner=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];_syncSpinner.color=UIColor.secondaryLabelColor;_syncSpinner.hidesWhenStopped=YES;_syncLabel=Label(12,UIFontWeightRegular);_syncLabel.textColor=UIColor.secondaryLabelColor;_syncStatus=[[UIStackView alloc]initWithArrangedSubviews:@[_syncSpinner,_syncLabel]];_syncStatus.axis=UILayoutConstraintAxisHorizontal;_syncStatus.alignment=UIStackViewAlignmentCenter;_syncStatus.spacing=7;[self.view addSubview:_syncStatus];[self updateSyncStatus];
  _empty=Label(14,UIFontWeightRegular);_empty.textColor=UIColor.secondaryLabelColor;_empty.textAlignment=NSTextAlignmentCenter;_empty.numberOfLines=0;_empty.text=@"正在同步消息…";_table.backgroundView=_empty;_refresh=[UIRefreshControl new];[_refresh addTarget:self action:@selector(refresh) forControlEvents:UIControlEventValueChanged];_table.refreshControl=_refresh;
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refresh)];
- if(self.conversation){_composer=Glass(22);[self.view addSubview:_composer];_input=[UITextView new];_input.backgroundColor=UIColor.clearColor;_input.textColor=UIColor.labelColor;_input.font=[UIFont systemFontOfSize:16];_input.delegate=self;_input.accessibilityLabel=@"输入消息";[_composer.contentView addSubview:_input];_send=Symbol(@"arrow.up.circle.fill",self,@selector(send));_send.accessibilityLabel=@"发送";[_composer.contentView addSubview:_send];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboard:) name:UIKeyboardWillChangeFrameNotification object:nil];}
+ if(self.conversation){UIBarButtonItem *media=[[UIBarButtonItem alloc]initWithImage:[UIImage systemImageNamed:@"photo.on.rectangle"] style:UIBarButtonItemStylePlain target:self action:@selector(openOfficialConversation)];media.accessibilityLabel=@"图片、视频和账号表情";self.navigationItem.rightBarButtonItems=@[self.navigationItem.rightBarButtonItem,media];_composer=Glass(22);[self.view addSubview:_composer];_input=[UITextView new];_input.backgroundColor=UIColor.clearColor;_input.textColor=UIColor.labelColor;_input.font=[UIFont systemFontOfSize:16];_input.delegate=self;_input.accessibilityLabel=@"输入消息";[_composer.contentView addSubview:_input];_send=Symbol(@"arrow.up.circle.fill",self,@selector(send));_send.accessibilityLabel=@"发送";[_composer.contentView addSubview:_send];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboard:) name:UIKeyboardWillChangeFrameNotification object:nil];}
  else{UIView *header=[[UIView alloc]initWithFrame:CGRectMake(0,0,self.view.bounds.size.width,154)];NSMutableArray *dots=[NSMutableArray array];NSArray *titles=@[@"新的关注",@"互动消息"],*subtitles=@[@"查看新粉丝与关注动态",@"评论、赞与提到我的消息"],*icons=@[@"person.2.fill",@"bubble.left.and.bubble.right.fill"];for(NSInteger index=0;index<2;index++){UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];button.tag=index;button.frame=CGRectMake(0,index*76,self.view.bounds.size.width,76);button.autoresizingMask=UIViewAutoresizingFlexibleWidth;[button addTarget:self action:@selector(noticeCategory:) forControlEvents:UIControlEventTouchUpInside];UIView *circle=[[UIView alloc]initWithFrame:CGRectMake(18,13,50,50)];circle.backgroundColor=index?UIColor.systemPinkColor:UIColor.systemBlueColor;circle.layer.cornerRadius=25;circle.userInteractionEnabled=NO;UIImageView *icon=[[UIImageView alloc]initWithImage:[UIImage systemImageNamed:icons[index]]];icon.tintColor=UIColor.whiteColor;icon.contentMode=UIViewContentModeScaleAspectFit;icon.frame=CGRectMake(12,12,26,26);[circle addSubview:icon];[button addSubview:circle];UILabel *title=Label(16,UIFontWeightSemibold);title.frame=CGRectMake(82,13,self.view.bounds.size.width-120,24);title.text=titles[index];[button addSubview:title];UILabel *subtitle=Label(12,UIFontWeightRegular);subtitle.textColor=UIColor.secondaryLabelColor;subtitle.frame=CGRectMake(82,42,self.view.bounds.size.width-120,20);subtitle.text=subtitles[index];[button addSubview:subtitle];UIView *dot=[[UIView alloc]initWithFrame:CGRectMake(17,12,9,9)];dot.backgroundColor=UIColor.systemRedColor;dot.layer.cornerRadius=4.5;dot.userInteractionEnabled=NO;dot.hidden=YES;dot.isAccessibilityElement=YES;dot.accessibilityLabel=index?@"有新的互动消息":@"有新的关注";[button addSubview:dot];[dots addObject:dot];[header addSubview:button];}_noticeDots=dots;_table.tableHeaderView=header;self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];__weak DGMessages *weak=self;[_bridge request:@"profile" parameters:@{} completion:^(NSDictionary *result,NSString *error){if(!error)weak.uid=Text(String(result[@"uid"]));}];}
  if(_rows.count)_empty.text=@"";
  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateUnreadIndicators) name:@"DGInboxUnreadChanged" object:nil];
@@ -120,7 +152,7 @@
 - (void)keyboard:(NSNotification *)note{CGRect rect=[self.view convertRect:[note.userInfo[UIKeyboardFrameEndUserInfoKey]CGRectValue] fromView:nil];_keyboard=MAX(0,self.view.bounds.size.height-rect.origin.y);[self.view setNeedsLayout];[self.view layoutIfNeeded];}
 - (void)close{[self dismissViewControllerAnimated:YES completion:^{[NSNotificationCenter.defaultCenter postNotificationName:@"DGResumePlayback" object:nil];}];}
 - (void)refresh {
- if(self.conversation){[self query:@"older"];return;}
+ if(self.conversation){[self query:_opened?@"older":@"open"];return;}
  if(self.embedded&&!_syncActive&&!_visible)return;
  if([DGCurrentFeedScope() isEqualToString:@"anonymous"]){[_refresh endRefreshing];return;}
  if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
@@ -188,7 +220,7 @@
  [_service call:action parameters:@{@"id":self.conversation[@"id"]?:@"",@"uid":self.uid?:@""} completion:^(NSDictionary *result,NSString *error){
   DGMessages *self=weak;if(!self)return;self->_busy=NO;[self->_refresh endRefreshing];if(![scope isEqual:DGCurrentFeedScope()]){[self updateSyncStatus];return;}
   if(error){self->_syncError=error;self->_waitingForInbox=NO;if(self.conversation&&self->_service.ready)self->_opened=NO;if(!self->_rows.count)self->_empty.text=error;[self updateSyncStatus];return;}
-  self->_waitingForInbox=!self.conversation&&![result[@"ready"]boolValue];if(!self->_waitingForInbox)self->_lastSynced=NSDate.date;[self updateSyncStatus];
+  self->_waitingForInbox=![result[@"ready"]boolValue];if(!self->_waitingForInbox)self->_lastSynced=NSDate.date;[self updateSyncStatus];
   if(self->_waitingForInbox){[self retryListWhenReady];return;}
   if([action isEqualToString:@"open"]){self->_opened=YES;DGInboxMarkConversationRead(Text(String(self.conversation[@"id"])));}
   NSArray *previous=self->_rows,*incoming=Array(result[@"items"]);BOOL older=[action isEqualToString:@"older"];
@@ -201,8 +233,14 @@
   if(self.conversation&&rows.count&&nearBottom&&!older)[self->_table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:rows.count-1 inSection:0] atScrollPosition:UITableViewScrollPositionBottom animated:NO];
  }];
 }
+- (void)openOfficialConversation {
+    if(!_opened||_busy||_sending){[self poll];DGToast(self,@"请等会话连接完成");return;}
+    DGOfficialConversation *page=[DGOfficialConversation new];
+    page.service=_service;
+    [self presentViewController:[[DGNavigationController alloc]initWithRootViewController:page] animated:YES completion:nil];
+}
 - (void)send{
- NSString *text=[_input.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if(!text.length||_sending||!_opened)return;_sending=YES;_send.enabled=NO;__weak DGMessages *weak=self;
+ NSString *text=[_input.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if(!text.length||_sending)return;if(!_opened){[self poll];DGToast(self,@"会话正在连接，草稿已保留");return;}_sending=YES;_send.enabled=NO;__weak DGMessages *weak=self;
  [_service call:@"send" parameters:@{@"id":self.conversation[@"id"]?:@"",@"uid":self.uid?:@"",@"text":text} completion:^(NSDictionary *result,NSString *error){DGMessages *self=weak;if(!self)return;self->_sending=NO;self->_send.enabled=YES;if(error){DGToast(self,error);return;}if([result[@"sent"]boolValue])self->_input.text=@"";[self poll];}];
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return _rows.count;}

@@ -85,6 +85,24 @@ void CommentList::sortFrom(std::size_t first, bool latest) {
         positions_.find(items_[index].id)->second=index;
 }
 void CommentList::sort(bool latest) { sortFrom(0, latest); }
+bool CommentList::erase(const std::string &identifier) {
+    auto position=positions_.find(identifier);
+    if(position==positions_.end())return false;
+    const auto index=position->second;
+    positions_.erase(position);
+    items_.erase(items_.begin()+index);
+    for(auto i=index;i<items_.size();++i)positions_.at(items_[i].id)=i;
+    return true;
+}
+bool CommentList::setLiked(const std::string &identifier,bool liked) {
+    auto position=indexOf(identifier);
+    if(!position)return false;
+    auto &comment=items_[*position];
+    if(comment.liked==liked)return false;
+    comment.liked=liked;
+    comment.likes=liked?comment.likes+1:std::max<std::int64_t>(0,comment.likes-1);
+    return true;
+}
 std::optional<std::size_t> CommentList::indexOf(const std::string &identifier) const {
     if (auto found=positions_.find(identifier); found!=positions_.end()) return found->second;
     return std::nullopt;

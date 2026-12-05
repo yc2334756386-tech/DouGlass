@@ -71,6 +71,8 @@ public:
     std::size_t appendCommentPage(std::span<const Comment> page, std::optional<bool> latest = std::nullopt);
     std::size_t appendCommentPage(std::vector<Comment> &&page, std::optional<bool> latest = std::nullopt);
     void sort(bool latest);
+    bool erase(const std::string &identifier);
+    bool setLiked(const std::string &identifier, bool liked);
     std::optional<std::size_t> indexOf(const std::string &identifier) const;
     const Comment &operator[](std::size_t index) const noexcept { return items_[index]; }
     std::size_t size() const noexcept { return items_.size(); }
