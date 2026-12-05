@@ -383,6 +383,10 @@ WebCommentPage readWebComments(WebValue data,const DanmakuCatalog &catalog,std::
         comment.authorUID=accountUID(user);
         comment.avatar=address(user["avatar_thumb"]);
         comment.replyToID=stableID(row["reply_to_reply_id"]);if(comment.replyToID=="0")comment.replyToID.clear();
+        const auto recipient=any(row,{"reply_to_reply_user","reply_to_user","reply_user"});
+        comment.replyToAuthor=recipient["nickname"].text();
+        comment.replyToAuthorID=firstText({recipient["sec_uid"],recipient["sec_user_id"]});
+        comment.replyToAuthorUID=accountUID(recipient);
         const auto extras=any(row,{"text_extra","textExtra"}).decoded();
         for(std::size_t i=0;i<std::min<std::size_t>(extras.size(),64)&&extras.kind()==WebKind::array;++i){
             const auto extra=extras.at(i);

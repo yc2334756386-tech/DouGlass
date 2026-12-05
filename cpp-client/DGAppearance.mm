@@ -30,13 +30,6 @@ UIColor *DGSurfaceColor(BOOL card,CGFloat alpha){
 }
 UIColor *DGPageBackground(void){return DGSurfaceColor(NO,1);}
 UIColor *DGCardBackground(void){return DGSurfaceColor(YES,1);}
-UIColor *DGCommentBackground(void){
- UIColor *page=DGPageBackground();
- return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
-  UIColor *surface=[page resolvedColorWithTraitCollection:traits];
-  return [surface colorWithAlphaComponent:traits.userInterfaceStyle==UIUserInterfaceStyleDark?.28:1];
- }];
-}
 void DGStyleSurface(UIView *view,BOOL card,CGFloat alpha){
  if(!view)return;
  objc_setAssociatedObject(view,&DGSurfaceKey,@[@(card),@(alpha)],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
