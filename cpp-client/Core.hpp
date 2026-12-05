@@ -34,7 +34,7 @@ struct CommentMention {
 };
 struct Comment {
     std::string id, text, author, avatar, location;
-    std::string authorID, authorUID, sticker, replyToID, replyToAuthor,replyToAuthorID,replyToAuthorUID;
+    std::string authorID, authorUID, sticker, replyToID;
     std::vector<CommentMention> mentions;
     std::vector<std::pair<std::string,std::string>> emoticons;
     std::vector<std::pair<std::string,std::string>> replyPreviewAuthors;

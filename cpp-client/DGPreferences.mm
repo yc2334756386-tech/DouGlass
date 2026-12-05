@@ -1,7 +1,10 @@
 #import "DGPreferences.h"
 NSString *const DGVideoPitchModeKey=@"douglass.videoPitchMode";
 NSString *const DGCleanShortcutKey=@"douglass.clean.shortcut";
-BOOL DGVideoPitchFollowsRate(void){return [NSUserDefaults.standardUserDefaults integerForKey:DGVideoPitchModeKey]==1;}
+BOOL DGVideoPitchFollowsRate(void){
+ id mode=[NSUserDefaults.standardUserDefaults objectForKey:DGVideoPitchModeKey];
+ return !mode||[mode integerValue]==1;
+}
 double DGHoldSpeed(void){double speed=[NSUserDefaults.standardUserDefaults doubleForKey:@"douglass.holdMaximum"];return speed>=2&&speed<=4?speed:3;}
 void DGRenderDanmaku(UILabel *label,NSString *plain,NSArray *emoticons){
  NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;CGFloat size=[prefs doubleForKey:@"douglass.danmaku.size"];if(size<12||size>28)size=14;

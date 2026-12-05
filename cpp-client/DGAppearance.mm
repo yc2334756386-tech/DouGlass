@@ -11,7 +11,7 @@ UIColor *DGPageBackground(void) {
  static dispatch_once_t once;
  dispatch_once(&once,^{color=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
   if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return UIColor.systemBackgroundColor;
-  return [UIColor colorWithRed:.827 green:.837 blue:.853 alpha:1];
+  return [UIColor colorWithRed:.769 green:.775 blue:.788 alpha:1];
  }];});
  return color;
 }
@@ -20,7 +20,7 @@ UIColor *DGCardBackground(void) {
  static dispatch_once_t once;
  dispatch_once(&once,^{color=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
   if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return [UIColor colorWithWhite:.12 alpha:1];
-  return [UIColor colorWithRed:.873 green:.881 blue:.893 alpha:1];
+  return [UIColor colorWithRed:.816 green:.822 blue:.831 alpha:1];
  }];});
  return color;
 }
