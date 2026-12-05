@@ -276,7 +276,8 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  UIActivityIndicatorView *_loadingSpinner;UILabel *_elapsed,*_totalTime;UIButton *_expandCaption;BOOL _captionExpanded;BOOL _backgroundSoundState;UITapGestureRecognizer *_danmakuTap,*_commentCloseTap;NSString *_tappedDanmaku;
  DGPhotoNavigator *_photoNavigator;Work _work;DGImage *_cover,*_avatar,*_musicAvatar;UIImageView *_photoBrowse;UIScrollView *_photos;NSMutableArray<DGImage*> *_images;
  UIView *_shade,*_danmakuViewport;DGDanmakuOverlay *_danmaku;CAGradientLayer *_gradient;UILabel *_author,*_following,*_caption,*_metadata,*_photoCount,*_likeCount,*_commentCount,*_collectCount,*_pause,*_message,*_speedText,*_previewTime;
- UIView *_speedBadge;
+ UIVisualEffectView *_speedBadge;
+ UIImpactFeedbackGenerator *_boostFeedback;
  UIVisualEffectView *_rail,*_moreGlass,*_photoGlass,*_previewGlass;UIButton *_avatarButton,*_likeButton,*_commentButton,*_collectButton,*_fillButton,*_moreButton,*_musicButton;UIImageView *_previewImage;
  UILongPressGestureRecognizer *_cleanShortcutHold,*_edgeHold,*_actionHold;
  UIAccessibilityCustomAction *_openMoreAccessibilityAction;
@@ -324,10 +325,10 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  }];
  _pause=Label(52,UIFontWeightLight);_pause.text=@"▶";_pause.textAlignment=NSTextAlignmentCenter;_pause.hidden=YES;_pause.layer.shadowColor=UIColor.blackColor.CGColor;_pause.layer.shadowOpacity=.35;_pause.layer.shadowRadius=7;[self.contentView addSubview:_pause];_message=Label(13,UIFontWeightRegular);_message.textAlignment=NSTextAlignmentCenter;_message.numberOfLines=2;[self.contentView addSubview:_message];
  _slider=[DGTimeline new];_slider.minimumValue=0;_slider.maximumValue=1;_slider.tintColor=[UIColor colorWithRed:.76 green:.96 blue:.96 alpha:1];_slider.maximumTrackTintColor=[UIColor colorWithWhite:1 alpha:.18];_slider.tintColor=UIColor.whiteColor;__weak DGFeedCell *timelineCell=self;((DGTimeline *)_slider).trackingBegan=^{[timelineCell seekStart];};((DGTimeline *)_slider).trackingChanged=^{[timelineCell seekChange];};((DGTimeline *)_slider).trackingEnded=^(BOOL cancelled){if(cancelled)[timelineCell seekCancel];else[timelineCell seekEnd];};[self.contentView addSubview:_slider];
- _previewGlass=Glass(14);_previewGlass.hidden=YES;_previewGlass.userInteractionEnabled=NO;_previewImage=[UIImageView new];_previewImage.contentMode=UIViewContentModeScaleAspectFit;_previewTime=Label(11,UIFontWeightMedium);_previewTime.textAlignment=NSTextAlignmentCenter;[_previewGlass.contentView addSubview:_previewImage];[_previewGlass.contentView addSubview:_previewTime];[self.contentView addSubview:_previewGlass];_speedBadge=[UIView new];_speedBadge.hidden=YES;_speedBadge.userInteractionEnabled=NO;
- _speedBadge.layer.cornerRadius=19;_speedBadge.backgroundColor=[UIColor colorWithWhite:.10 alpha:.86];
+ _previewGlass=Glass(14);_previewGlass.hidden=YES;_previewGlass.userInteractionEnabled=NO;_previewImage=[UIImageView new];_previewImage.contentMode=UIViewContentModeScaleAspectFit;_previewTime=Label(11,UIFontWeightMedium);_previewTime.textAlignment=NSTextAlignmentCenter;[_previewGlass.contentView addSubview:_previewImage];[_previewGlass.contentView addSubview:_previewTime];[self.contentView addSubview:_previewGlass];_speedBadge=Glass(19);_speedBadge.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;_speedBadge.hidden=YES;_speedBadge.userInteractionEnabled=NO;
  _speedText=Label(13,UIFontWeightSemibold);_speedText.textAlignment=NSTextAlignmentCenter;_speedText.textColor=UIColor.whiteColor;
- [_speedBadge addSubview:_speedText];[self.contentView addSubview:_speedBadge];
+ [_speedBadge.contentView addSubview:_speedText];[self.contentView addSubview:_speedBadge];
+ _boostFeedback=[[UIImpactFeedbackGenerator alloc]initWithStyle:UIImpactFeedbackStyleMedium];
   _motionPage=_galleryAutoMotionPage=NSNotFound;
   _galleryMotion=[DGImageMotion new];
   _adjacentGalleryMotion=[DGImageMotion new];
@@ -1104,6 +1105,8 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
   if(!cell||cell->_cleanScreen||!cell->_core.boost.active()||fabs(cell->_core.desiredRate()-applied)>.01)return;
   cell->_speedText.text=[NSString stringWithFormat:@"%.1f× · 上滑换档，松手恢复",applied];
   cell->_speedBadge.hidden=NO;
+  if(waiting)[cell->_boostFeedback impactOccurred];
+  else DGHaptic();
  });
 }
 - (void)updateHoldPlaybackRate:(BOOL)resumePaused requestedAt:(CFTimeInterval)requestedAt {

@@ -334,6 +334,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
         _gradient.startPoint=CGPointMake(.08,0);
         _gradient.endPoint=CGPointMake(.76,1);
         [self.layer addSublayer:_gradient];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateGradient) name:@"DGAppearanceChanged" object:nil];
         _back=DGSearchIcon(@"chevron.left",@"返回");
         [self addSubview:_back];
         _bar=[UIView new];
@@ -383,12 +384,18 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
     return self;
 }
 - (void)updateGradient {
-    const BOOL dark=self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
-    UIColor *start=dark?[UIColor colorWithRed:.16 green:.11 blue:.15 alpha:1]:[UIColor colorWithRed:.87 green:.74 blue:.77 alpha:1];
-    UIColor *middle=dark?[UIColor colorWithRed:.12 green:.11 blue:.16 alpha:1]:[UIColor colorWithRed:.84 green:.78 blue:.85 alpha:1];
     UIColor *end=[DGPageBackground() resolvedColorWithTraitCollection:self.traitCollection];
+    CGFloat red=0,green=0,blue=0,alpha=0;
+    [end getRed:&red green:&green blue:&blue alpha:&alpha];
+    const BOOL dark=self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
+    UIColor *start=[UIColor colorWithRed:MIN(1,red+(dark?.16:.10)) green:MIN(1,green+(dark?.11:.02)) blue:MIN(1,blue+(dark?.15:.06)) alpha:1];
+    UIColor *middle=[UIColor colorWithRed:MIN(1,red+.06) green:MIN(1,green+.035) blue:MIN(1,blue+.085) alpha:1];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
     _gradient.colors=@[(__bridge id)start.CGColor,(__bridge id)middle.CGColor,(__bridge id)end.CGColor];
+    [CATransaction commit];
 }
+- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
     [super traitCollectionDidChange:previous];
     if([previous hasDifferentColorAppearanceComparedToTraitCollection:self.traitCollection])[self updateGradient];

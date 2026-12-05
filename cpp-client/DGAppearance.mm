@@ -4,8 +4,9 @@
 static NSString *const DGLightLevel=@"douglass.appearance.light";
 static NSString *const DGDarkLevel=@"douglass.appearance.dark";
 static NSString *const DGGlassLevel=@"douglass.appearance.glass";
+static NSString *const DGSelectionLevel=@"douglass.appearance.selection";
 static NSString *const DGAppearanceMode=@"douglass.appearance";
-static constexpr CGFloat DGLightDefault=.50,DGDarkDefault=0,DGGlassDefault=.38;
+static constexpr CGFloat DGLightDefault=.50,DGDarkDefault=0,DGGlassDefault=.38,DGSelectionDefault=.50;
 static char DGSurfaceKey,DGGlassKey;
 CGFloat DGAppearanceLevel(NSString *key,CGFloat fallback){
  id value=[NSUserDefaults.standardUserDefaults objectForKey:key];
@@ -51,10 +52,14 @@ void DGStyleGlass(UIVisualEffectView *view,BOOL card){
  view.contentView.backgroundColor=DGSurfaceColor(YES,card?.28+level*.66:level*.68);
 }
 UIColor *DGSelectedControlBackground(void) {
- UIColor *card=DGCardBackground();
+ const CGFloat selection=DGAppearanceLevel(DGSelectionLevel,DGSelectionDefault);
+ const CGFloat light=DGAppearanceLevel(DGLightLevel,DGLightDefault);
+ const CGFloat dark=DGAppearanceLevel(DGDarkLevel,DGDarkDefault);
  return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
-  if(traits.userInterfaceStyle==UIUserInterfaceStyleDark)return [[card resolvedColorWithTraitCollection:traits] colorWithAlphaComponent:.88];
-  return [card resolvedColorWithTraitCollection:traits];
+  const BOOL isDark=traits.userInterfaceStyle==UIUserInterfaceStyleDark;
+  const CGFloat base=isDark?.12+dark*.25:.647+light*.35;
+  const CGFloat offset=(selection-DGSelectionDefault)*(isDark?.30:.32);
+  return [UIColor colorWithWhite:std::clamp(base+offset,isDark?.05:.50,isDark?.50:.99) alpha:1];
  }];
 }
 static void DGRefreshAppearance(UIView *view){
@@ -73,6 +78,7 @@ void DGApplyAppearance(void) {
  dispatch_async(dispatch_get_main_queue(),^{
   pending=NO;
   const UIUserInterfaceStyle style=DGPreferredStyle();
+  [UISegmentedControl appearance].selectedSegmentTintColor=DGSelectedControlBackground();
   [UIView performWithoutAnimation:^{
    for(UIScene *scene in UIApplication.sharedApplication.connectedScenes){
     if(![scene isKindOfClass:UIWindowScene.class])continue;
@@ -164,8 +170,9 @@ void DGApplyAppearance(void) {
  [_modes addTarget:self action:@selector(modeChanged) forControlEvents:UIControlEventValueChanged];
  [_scroll addSubview:_modes];
  NSMutableArray *sliders=[NSMutableArray array],*captions=[NSMutableArray array];
- NSArray *keys=@[DGLightLevel,DGDarkLevel,DGGlassLevel],*labels=@[@"浅色亮度",@"深色亮度",@"玻璃色调"];
- const CGFloat defaults[]={DGLightDefault,DGDarkDefault,DGGlassDefault};
+ NSArray *keys=@[DGLightLevel,DGDarkLevel,DGGlassLevel,DGSelectionLevel];
+ NSArray *labels=@[@"浅色亮度",@"深色亮度",@"玻璃色调",@"选中背景亮度"];
+ const CGFloat defaults[]={DGLightDefault,DGDarkDefault,DGGlassDefault,DGSelectionDefault};
  for(NSUInteger index=0;index<keys.count;++index){
   UILabel *caption=Label(15,UIFontWeightSemibold);
   caption.text=labels[index];
@@ -247,10 +254,11 @@ void DGApplyAppearance(void) {
 }
 - (void)resetDefaults {
  NSUserDefaults *preferences=NSUserDefaults.standardUserDefaults;
- for(NSString *key in @[DGLightLevel,DGDarkLevel,DGGlassLevel])[preferences removeObjectForKey:key];
+ for(NSString *key in @[DGLightLevel,DGDarkLevel,DGGlassLevel,DGSelectionLevel])[preferences removeObjectForKey:key];
  [_sliders[0] setValue:DGLightDefault animated:YES];
  [_sliders[1] setValue:DGDarkDefault animated:YES];
  [_sliders[2] setValue:DGGlassDefault animated:YES];
+ [_sliders[3] setValue:DGSelectionDefault animated:YES];
  DGApplyAppearance();
 }
 - (void)close{[self dismissViewControllerAnimated:YES completion:nil];}
