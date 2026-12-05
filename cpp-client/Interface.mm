@@ -191,8 +191,17 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playbackPreferencesChanged) name:@"DGPlaybackQualityChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(filtersChanged) name:@"DGFiltersChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(accountChanged:) name:@"DGAccountChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(resume) name:@"DGMusicStateChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(verificationCompleted:) name:@"DGVerificationCompleted" object:nil];if(_staticFeed)[self updateEmpty:nil];else{[self restoreInterruptedPlayback];[self startWithCachedRecommendation];[self loadFeed:YES];[self loadProfile];}
 }
 - (void)dealloc{DGEndAnimationPriority(_pagingPriority);[_pagingClock invalidate];[NSNotificationCenter.defaultCenter removeObserver:self];}
-- (UIStatusBarStyle)preferredStatusBarStyle{return _showingMessages?UIStatusBarStyleDefault:UIStatusBarStyleLightContent;}
-- (void)appearanceChanged{if(!self.isViewLoaded)return;self.view.backgroundColor=_showingMessages?DGPageBackground():UIColor.blackColor;_bar.overrideUserInterfaceStyle=_showingMessages?UIUserInterfaceStyleUnspecified:UIUserInterfaceStyleDark;[self setNeedsStatusBarAppearanceUpdate];}
+- (UIStatusBarStyle)preferredStatusBarStyle{
+ if(!_showingMessages||self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark)return UIStatusBarStyleLightContent;
+ return UIStatusBarStyleDarkContent;
+}
+- (void)appearanceChanged{
+ if(!self.isViewLoaded)return;
+ self.view.backgroundColor=_showingMessages?DGPageBackground():UIColor.blackColor;
+ _workScene.hidden=_showingMessages;
+ _bar.overrideUserInterfaceStyle=_showingMessages?UIUserInterfaceStyleUnspecified:UIUserInterfaceStyleDark;
+ [self setNeedsStatusBarAppearanceUpdate];
+}
 - (void)traitCollectionDidChange:(UITraitCollection *)previous{[super traitCollectionDidChange:previous];if([previous hasDifferentColorAppearanceComparedToTraitCollection:self.traitCollection])[self appearanceChanged];}
 - (void)viewWillAppear:(BOOL)animated{[super viewWillAppear:animated];if(_staticFeed)[self.navigationController setNavigationBarHidden:YES animated:animated];}
 - (void)viewIsAppearing:(BOOL)animated {
@@ -1027,7 +1036,7 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  _collection.hidden=YES;_empty.hidden=YES;_account.hidden=YES;_search.hidden=YES;
  [self prepareMessageChannel];
  [self addChildViewController:_messageChannel];[self.view insertSubview:_messageChannel.view belowSubview:_bar];[_messageChannel didMoveToParentViewController:self];DGSetEmbeddedMessagesVisible(_messageChannel,YES);
- _messageRefreshGlass=Glass(20);UIButton *refresh=Symbol(@"arrow.clockwise",self,@selector(refreshMessages));refresh.accessibilityLabel=@"刷新信息";refresh.frame=CGRectMake(0,0,40,40);[_messageRefreshGlass.contentView addSubview:refresh];[self.view addSubview:_messageRefreshGlass];[self syncCleanScreen];
+ _messageRefreshGlass=DGGlassCard(20);UIButton *refresh=Symbol(@"arrow.clockwise",self,@selector(refreshMessages));refresh.accessibilityLabel=@"刷新信息";refresh.frame=CGRectMake(0,0,40,40);[_messageRefreshGlass.contentView addSubview:refresh];[self.view addSubview:_messageRefreshGlass];[self syncCleanScreen];
  [self.view setNeedsLayout];
 }
 - (void)refreshMessages{DGRefreshEmbeddedMessages(_messageChannel);}
