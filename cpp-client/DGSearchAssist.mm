@@ -6,13 +6,21 @@ static NSString *const DGSearchHistoryKey=@"douglass.searchHistory.v1";
 @end
 @implementation DGSearchAssist{
  DGBridge *_bridge;UITableView *_table;UIView *_header;UILabel *_title,*_empty;UIButton *_clear;NSArray<NSString *> *_words;NSString *_keyword;NSUInteger _generation;
+ UIVisualEffectView *_glass;
+ UIVisualEffect *_panelEffect;
+ BOOL _presented;
+ NSUInteger _presentationRevision;
  douglass::SuggestionCache _suggestions;
 }
 - (instancetype)initWithBridge:(DGBridge *)bridge{
  if((self=[super initWithFrame:CGRectZero])){
  _bridge=bridge;
- DGStyleSurface(self,NO,1);
- self.opaque=YES;
+ _glass=Glass(24);
+ _panelEffect=_glass.effect;
+ _glass.effect=nil;
+ _glass.contentView.alpha=0;
+ [self addSubview:_glass];
+ self.hidden=YES;
  _table=[[UITableView alloc]initWithFrame:self.bounds style:UITableViewStylePlain];
  _table.backgroundColor=UIColor.clearColor;
  _table.dataSource=self;
@@ -21,11 +29,33 @@ static NSString *const DGSearchHistoryKey=@"douglass.searchHistory.v1";
  _table.separatorColor=UIColor.separatorColor;
  _table.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
  _table.scrollsToTop=NO;
- [self addSubview:_table];
+ [_glass.contentView addSubview:_table];
  _header=[[UIView alloc]initWithFrame:CGRectMake(0,0,320,42)];_title=Label(13,UIFontWeightSemibold);_title.textColor=UIColor.secondaryLabelColor;[_header addSubview:_title];_clear=[UIButton buttonWithType:UIButtonTypeSystem];[_clear setTitle:@"清空历史" forState:UIControlStateNormal];_clear.titleLabel.font=[UIFont systemFontOfSize:12];[_clear addTarget:self action:@selector(clearHistory) forControlEvents:UIControlEventTouchUpInside];[_header addSubview:_clear];_table.tableHeaderView=_header;_empty=Label(13,UIFontWeightRegular);_empty.textColor=UIColor.secondaryLabelColor;_empty.textAlignment=NSTextAlignmentCenter;_table.backgroundView=_empty;[self keyword:@""];
  }return self;
 }
-- (void)layoutSubviews{[super layoutSubviews];_table.frame=self.bounds;_header.frame=CGRectMake(0,0,self.bounds.size.width,42);_title.frame=CGRectMake(20,6,self.bounds.size.width-130,30);_clear.frame=CGRectMake(self.bounds.size.width-102,3,86,36);}
+- (void)setPresented:(BOOL)presented {
+ if(_presented==presented)return;
+ _presented=presented;
+ const NSUInteger revision=++_presentationRevision;
+ self.userInteractionEnabled=presented;
+ self.accessibilityElementsHidden=!presented;
+ if(presented)self.hidden=NO;
+ void (^changes)(void)=^{
+  self->_glass.effect=presented?self->_panelEffect:nil;
+  self->_glass.contentView.alpha=presented?1:0;
+ };
+ if(!self.window||UIAccessibilityIsReduceMotionEnabled()){
+  [UIView performWithoutAnimation:changes];
+  self.hidden=!presented;
+  return;
+ }
+ [UIView animateWithDuration:presented?.28:.22 delay:0
+     options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction
+     animations:changes completion:^(BOOL finished){
+  if(!presented&&revision==self->_presentationRevision)self.hidden=YES;
+ }];
+}
+- (void)layoutSubviews{[super layoutSubviews];_glass.frame=self.bounds;_table.frame=_glass.bounds;_header.frame=CGRectMake(0,0,self.bounds.size.width,42);_title.frame=CGRectMake(20,6,self.bounds.size.width-130,30);_clear.frame=CGRectMake(self.bounds.size.width-102,3,86,36);}
 - (NSArray<NSString *> *)history{NSMutableArray *valid=[NSMutableArray array];for(id word in Array([NSUserDefaults.standardUserDefaults objectForKey:DGSearchHistoryKey]))if([word isKindOfClass:NSString.class]&&[word length])[valid addObject:word];return valid;}
 - (void)editHistory:(NSString *)keyword remove:(BOOL)remove {
  if(!keyword.length)return;

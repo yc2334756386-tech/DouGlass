@@ -97,8 +97,7 @@ double SearchFlow::collapseProgress(double distanceFromTop) noexcept{
         if(moved>=start+travel||distance<=start)expansionAt_.reset();
         else distance=std::min(distance,moved);
     }
-    const double progress=std::clamp((distance-start)/travel,0.,1.);
-    return progress*progress*(3.-2.*progress);
+    return std::clamp((distance-start)/travel,0.,1.);
 }
 SearchBack SearchFlow::back() noexcept{
     if(!results_)return SearchBack::close;

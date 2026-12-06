@@ -335,7 +335,6 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
 @property(nonatomic) UIEdgeInsets chromeInsets;
 - (void)setSuggestions:(NSArray<NSString *> *)words;
 - (void)setCollapse:(CGFloat)progress spring:(BOOL)spring;
-- (void)trackCollapse:(CGFloat)progress;
 - (void)layoutFilters;
 - (void)layoutSearchBar;
 @end
@@ -348,7 +347,6 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
     UIVisualEffectView *_legacyBackdrop;
     CGFloat _suggestionsWidth;
     CGFloat _collapse;
-    BOOL _lastEndpointCompact;
     UIViewPropertyAnimator *_spring;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -470,7 +468,6 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
 - (void)setCollapse:(CGFloat)progress spring:(BOOL)spring {
     const BOOL reduceMotion=UIAccessibilityIsReduceMotionEnabled();
     if(reduceMotion)progress=progress>=.5?1:0;
-    if(progress==0||progress==1)_lastEndpointCompact=progress==1;
     if(_collapse==progress)return;
     if(_spring.state==UIViewAnimatingStateActive)[_spring stopAnimation:YES];
     _spring=nil;
@@ -486,16 +483,6 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
         _spring=[[UIViewPropertyAnimator alloc]initWithDuration:.62 dampingRatio:.70 animations:^{[weak layoutSearchBar];}];
         [_spring startAnimation];
     }else [UIView performWithoutAnimation:^{[self layoutSearchBar];}];
-}
-- (void)trackCollapse:(CGFloat)progress {
-    if(progress==0||progress==1){
-        [self setCollapse:progress spring:YES];
-        return;
-    }
-    // Keep a short travel at the far end for the spring while the rest follows the finger.
-    constexpr CGFloat springTravel=.14;
-    const CGFloat position=progress*(1-springTravel)+(_lastEndpointCompact?springTravel:0);
-    [self setCollapse:position spring:NO];
 }
 - (void)layoutSearchBar {
     const UIEdgeInsets safe=self.chromeInsets;
@@ -793,9 +780,9 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  if(_mode==DGExploreSearch){
     if([state[@"searchInput"]boolValue])_searchFlow.input();else _searchFlow.results();
     [self updateSearchPresentation];
-    if(!_assist.hidden)[_assist keyword:@""];
     if(_searchFlow.showingResults()){[self loadSearchSuggestions];[self loadSearchCreator];}
- }else _assist.hidden=YES;
+    else [_assist keyword:@""];
+ }
  _empty.text=_records.count?@"":@"已恢复上次页面，可下拉刷新";[_footer setTitle:_page.hasMore()?@"继续加载":@"已恢复上次列表，可下拉刷新" forState:UIControlStateNormal];_footer.enabled=_page.hasMore();
  _restoreListPosition=YES;[self changedListRecords];[self reloadList];[self.view setNeedsLayout];
  if(_mode==DGExploreProfile&&!_person)[self loadProfile];
@@ -932,7 +919,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     _table.frame=CGRectMake(safe.left,listTop,listWidth,MAX(0,CGRectGetHeight(bounds)-listTop));
     const CGFloat panelTop=safe.top+headerHeight+5;
     const CGFloat panelHeight=MAX(0,MIN(CGRectGetHeight(bounds)*.48,keyboardBottom-panelTop-10));
-    _assist.frame=CGRectMake(safe.left,panelTop,listWidth,panelHeight);
+    _assist.frame=CGRectMake(safe.left+12,panelTop,MAX(0,listWidth-24),panelHeight);
     _dismissSearchAssist.frame=bounds;
     [self layoutSearchResultsHeader];
     _searchHeaderReady=listWidth>0;
@@ -983,7 +970,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [self updateSearchSort];
     [self reloadList];
     [_table setContentOffset:CGPointMake(0,-_table.adjustedContentInset.top) animated:NO];
-    [self updateSearchCollapseFollowingScroll:NO];
+    [self updateSearchCollapse];
     DGSaveNavigationResume(self.view.window);
 }
 - (void)loadSearchSuggestions {
@@ -1150,7 +1137,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
   if(found!=NSNotFound){NSUInteger row=([self peopleRows]||[self musicRows])?found:found/[self workColumns];offset=CGRectGetMinY([_table rectForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]])-[self.resumeData[@"anchorInset"]doubleValue];}
   CGFloat minimum=-_table.adjustedContentInset.top,maximum=MAX(minimum,_table.contentSize.height-_table.bounds.size.height+_table.adjustedContentInset.bottom);
   if(std::isfinite(offset))[_table setContentOffset:CGPointMake(0,MAX(minimum,MIN(maximum,offset))) animated:NO];
-    [self updateSearchCollapseFollowingScroll:NO];
+    [self updateSearchCollapse];
  }
 }
 - (void)keyboardChanged:(NSNotification *)note{CGRect frame=[self.view convertRect:[note.userInfo[UIKeyboardFrameEndUserInfoKey]CGRectValue] fromView:nil];_keyboardTop=CGRectGetMinY(frame)>=self.view.bounds.size.height?0:MAX(0,CGRectGetMinY(frame));[self.view setNeedsLayout];[UIView animateWithDuration:.25 animations:^{[self.view layoutIfNeeded];}];}
@@ -1469,12 +1456,10 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     _searchFlow.expandSearch(_table.contentOffset.y+_table.adjustedContentInset.top);
     [_searchHeader setCollapse:0 spring:YES];
 }
-- (void)updateSearchCollapseFollowingScroll:(BOOL)followingScroll {
+- (void)updateSearchCollapse {
     if(!_searchHeaderReady||_layingOutSearchHeader||_editingSearch||!_searchFlow.showingResults())return;
     const CGFloat distance=_table.contentOffset.y+_table.adjustedContentInset.top;
-    const CGFloat progress=_searchFlow.collapseProgress(distance);
-    if(followingScroll)[_searchHeader trackCollapse:progress];
-    else [_searchHeader setCollapse:progress spring:NO];
+    [_searchHeader setCollapse:_searchFlow.collapseProgress(distance) spring:NO];
 }
 - (void)dismissSearchSuggestions {
     if(!_editingSearch)return;
@@ -1482,14 +1467,14 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [_search resignFirstResponder];
     if(_searchFlow.showingResults())_search.text=_query;
     [self updateSearchPresentation];
-    [self updateSearchCollapseFollowingScroll:NO];
+    [self updateSearchCollapse];
 }
 - (void)updateSearchPresentation {
     const BOOL results=_searchFlow.showingResults();
     if(!results)[_searchHeader setCollapse:0 spring:NO];
     _searchHeader.results=results;
     const BOOL showAssist=_editingSearch||!results;
-    _assist.hidden=!showAssist;
+    [_assist setPresented:showAssist];
     _dismissSearchAssist.hidden=!_editingSearch||!results;
     _table.hidden=!results;
     _table.accessibilityElementsHidden=_editingSearch;
@@ -1537,7 +1522,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     _searchHeader.tab=tab;
     [self updateSearchSort];
     [_table setContentOffset:CGPointMake(0,-_table.adjustedContentInset.top) animated:NO];
-    [self updateSearchCollapseFollowingScroll:NO];
+    [self updateSearchCollapse];
     if(wasPeople!=[self peopleRows]){
         _searchPage=nil;
         [self resetList];
@@ -1739,19 +1724,19 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  });
 }
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
-    if(scrollView==_table&&(_table.dragging||_table.decelerating))[self updateSearchCollapseFollowingScroll:YES];
+    if(scrollView==_table&&(_table.dragging||_table.decelerating))[self updateSearchCollapse];
 }
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
     if(scrollView!=_table)return;
-    [self updateSearchCollapseFollowingScroll:YES];
+    [self updateSearchCollapse];
     [self scheduleGalleryBadgeScan];
     [self scheduleHistoryWindow];
 }
 - (void)scrollViewDidScrollToTop:(UIScrollView *)scrollView {
-    if(scrollView==_table)[self updateSearchCollapseFollowingScroll:YES];
+    if(scrollView==_table)[self updateSearchCollapse];
 }
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate{
- if(scrollView==_table&&!decelerate){[self updateSearchCollapseFollowingScroll:YES];[self scheduleGalleryBadgeScan];[self scheduleHistoryWindow];}
+ if(scrollView==_table&&!decelerate){[self updateSearchCollapse];[self scheduleGalleryBadgeScan];[self scheduleHistoryWindow];}
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
  if(_mode==DGExploreSearch&&!_searchFlow.showingResults())return 0;
