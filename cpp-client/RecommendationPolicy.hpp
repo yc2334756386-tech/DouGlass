@@ -9,6 +9,7 @@ namespace douglass {
 struct FeedInterest {
     std::string workID, authorID, musicID;
     std::vector<std::string> topics;
+    int strength=1;
 };
 
 class RecommendationPolicy {

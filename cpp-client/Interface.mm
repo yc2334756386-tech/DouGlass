@@ -235,7 +235,7 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  _commentHost.bounds=CGRectMake(0,0,size.width,MAX(0,panel));_commentHost.center=CGPointMake(size.width/2,media+MAX(0,panel)/2);
  _comments.view.bounds=_commentHost.bounds;
  _comments.view.center=CGPointMake(size.width/2,MAX(0,panel)/2);
- CGFloat w=MIN(size.width-136,330);_bar.frame=CGRectMake((size.width-w)/2,top+7,w,48);_account.frame=CGRectMake(14,top+7,44,48);_navigationTabs.frame=CGRectMake(5,6,w-10,36);_messageDot.frame=CGRectMake(5+(w-10)*2/3+7,9,8,8);CGFloat refreshX=CGRectGetMinX(_bar.frame)+5+(MAX(0,MIN(1,_navigationTabs.selectedSegmentIndex))+.5)*(w-10)/3;_recommendRefreshGlass.frame=CGRectMake(refreshX-17,top+61,34,34);_recommendRefreshSpinner.center=CGPointMake(17,17);_search.frame=CGRectMake(size.width-58,top+7,44,48);
+ CGFloat w=MIN(size.width-136,330);_bar.frame=CGRectMake((size.width-w)/2,top+7,w,48);_account.frame=CGRectMake(14,top+7,44,48);_navigationTabs.frame=CGRectMake(5,6,w-10,36);_messageDot.frame=CGRectMake(CGRectGetMaxX(_navigationTabs.frame)-16,CGRectGetMinY(_navigationTabs.frame)+3,8,8);CGFloat refreshX=CGRectGetMinX(_bar.frame)+5+(MAX(0,MIN(1,_navigationTabs.selectedSegmentIndex))+.5)*(w-10)/3;_recommendRefreshGlass.frame=CGRectMake(refreshX-17,top+61,34,34);_recommendRefreshSpinner.center=CGPointMake(17,17);_search.frame=CGRectMake(size.width-58,top+7,44,48);
  _accountImage.frame=CGRectMake((_account.bounds.size.width-32)/2,8,32,32);_accountSpinner.center=CGPointMake(_account.bounds.size.width/2,_account.bounds.size.height/2);_back.frame=CGRectMake(12,top+4,44,44);_empty.frame=CGRectMake(28,media/2-90,size.width-56,260);_subtitle.preferredMaxLayoutWidth=MIN(size.width-56,420);[self layoutCleanKnob];
  _follow.tintColor=[_operation isEqualToString:@"followFeed"]?UIColor.whiteColor:UIColor.secondaryLabelColor;_recommend.tintColor=[_operation isEqualToString:@"feed"]?UIColor.whiteColor:UIColor.secondaryLabelColor;
  if(_staticFeed&&!_positioned&&!_feed.works.empty()){_positioned=YES;_current=MAX(0,MIN(_selected,(NSInteger)_feed.works.size()-1));[_collection setContentOffset:CGPointMake(0,_current*size.height) animated:NO];}
@@ -358,6 +358,8 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
             NSMutableDictionary *updated=[_records[*found]mutableCopy];
             for(NSString *key in @[@"liked",@"collected",@"likes",@"collects"])if(state[key])updated[key]=state[key];
             _records[*found]=updated;
+            const int interest=[state[@"recommendationInterest"] intValue];
+            if(interest>0&&(!_ownsBridge||_profile))DGLearnRecommendation(updated,interest);
         }
     }
     for(NSString *channel in _channelStates.allKeys){NSDictionary *saved=_channelStates[channel];NSArray *records=Array(saved[@"records"]);NSMutableArray *updates=nil;
@@ -404,9 +406,8 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  BOOL selected=(_navigationTabs.selectedSegmentIndex==0&&[_operation isEqualToString:@"followFeed"])||(_navigationTabs.selectedSegmentIndex==1&&[_operation isEqualToString:@"feed"]);
  if(_staticFeed||!_foreground||_inactive||_showingMessages||_manualRecommendationRefresh||!selected)return;
  [[[UIImpactFeedbackGenerator alloc]initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
- _manualRecommendationRefresh=YES;_manualFeedRetries=0;++_refreshFeedback;
+ _manualRecommendationRefresh=YES;++_refreshFeedback;
  [_recommendRefreshSpinner startAnimating];[self syncCleanScreen];[self.view setNeedsLayout];
- ++_feedRequest;_deferredFeedUpdate=nil;_loading=NO;
  [self refreshFeed];
 }
 - (void)endRecommendationFeedback {
@@ -443,12 +444,27 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  _restoredWork=nil;_restoredApplied=NO;_checkpointWork=nil;_current=0;_pagination.reset();_tailRecoveryAttempts=0;_feed.clear();[_records removeAllObjects];
  NSDictionary *state=_channelStates[operation];[_channelStates removeObjectForKey:operation];auto snapshot=_channelSessions.take(String(operation));NSArray *records=snapshot?Array(state[@"records"]):@[];
  if(records.count){
-  [_records addObjectsFromArray:records];std::vector<Work> works;works.reserve(records.count);for(NSDictionary *record in records)works.push_back(ReadWorkSummary(record));_feed.append(std::move(works),snapshot->more,true);
-  _current=MAX(0,MIN((NSInteger)_records.count-1,(NSInteger)snapshot->selected));_pagination.restore(*snapshot);
+  const NSUInteger selected=MIN(snapshot->selected,records.count-1);
+  std::vector<Work> works;
+  works.reserve(records.count);
+  douglass::WorkAdmission admission;
+  for(NSUInteger index=0;index<records.count;++index){
+   NSDictionary *record=records[index];
+   Work work=ReadWorkSummary(record);
+   if([operation isEqualToString:@"feed"]&&index>selected&&!DGContentAllowed(work))continue;
+   if(!admission.accept(work))continue;
+   if(index<=selected)_current=works.size();
+   works.push_back(std::move(work));
+   [_records addObject:record];
+  }
+  _feed.append(std::move(works),snapshot->more,true);
+  _pagination.restore(*snapshot);
+ }
+ if(_records.count){
   _restoredWork=Text(String(_records[_current][@"id"]));_restoredPosition=snapshot->position;_restoredPaused=snapshot->paused;
  }
  [_history focusRecords:_records at:_current revision:_generation];[_collection reloadData];[_collection setContentOffset:CGPointZero animated:NO];[_collection layoutIfNeeded];
- if(records.count){[_collection setContentOffset:CGPointMake(0,_current*_collection.bounds.size.height) animated:NO];[self updateEmpty:nil];[self activate];}
+ if(_records.count){[_collection setContentOffset:CGPointMake(0,_current*_collection.bounds.size.height) animated:NO];[self updateEmpty:nil];[self activate];}
  else {if([operation isEqualToString:@"feed"])[self startWithCachedRecommendation];[self loadFeed:YES];}
  [self.view setNeedsLayout];
 }
@@ -456,20 +472,36 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
 - (void)followFeed{[self hideMessages];_navigationTabs.selectedSegmentIndex=0;[self switchToChannel:@"followFeed"];}
 - (void)resetChannel{[_channelStates removeAllObjects];_channelSessions.clear();_channelSessions.setScope(String(DGCurrentFeedScope()));_restoredWork=nil;_checkpointWork=nil;DGPlaybackResumeClearCheckpoint();[self cancelRecommendationFeedback];[self finishPaging];DGCacheSetIdle(NO);_cachedBootstrap=NO;[_detailRequested removeAllObjects];[_resolvedDetails removeAllObjects];_retainedComments=nil;_retainedCommentWorkID=nil;++_generation;_loading=NO;[self closeComments];for(DGFeedCell *cell in _collection.visibleCells)[cell active:NO];_feed.clear();[_records removeAllObjects];[_collection reloadData];_current=0;_pagination.reset();_tailRecoveryAttempts=0;if([_operation isEqualToString:@"feed"])[self startWithCachedRecommendation];[self loadFeed:YES];[self.view setNeedsLayout];}
 - (void)refreshFeed {
- if(_staticFeed||_loading){[_pull endRefreshing];return;}
+ if(_staticFeed||!_foreground||_inactive){[_pull endRefreshing];[self cancelRecommendationFeedback];return;}
+ ++_feedRequest;_deferredFeedUpdate=nil;_loading=NO;
+ _manualFeedRetries=0;
  _retainedComments=nil;_retainedCommentWorkID=nil;
  [self closeComments];
+ [self recordRenderedWorkAt:_current];
  if(_failed)[_bridge reload];
  _pagination.reopen();
  _tailRecoveryAttempts=0;
  _cachedBootstrap=NO;
- [self loadFeed:YES];
+ [self loadFeed:YES fromRefresh:YES];
+}
+- (void)recordRenderedWorkAt:(NSInteger)index {
+ if(_staticFeed||index<0||index>=(NSInteger)_feed.works.size())return;
+ DGFeedCell *cell=(DGFeedCell *)[_collection cellForItemAtIndexPath:[NSIndexPath indexPathForItem:index inSection:0]];
+ const Work &work=_feed.works[index];
+ if([cell hasRenderedMedia]&&[[cell workIdentifier]isEqualToString:Text(work.id)])[self recordViewedWork:work];
+}
+- (void)recordViewedWork:(const Work &)work {
+ if(!_staticFeed&&!_profile&&[DGCurrentFeedScope()isEqualToString:@"anonymous"]&&_beforeProfileViews.size()<50&&!DGIsSeenWork(work))
+  _beforeProfileViews.push_back(workSummary(work));
+ DGRecordViewed(work);
 }
 - (void)startWithCachedRecommendation {
  if(_staticFeed||![_operation isEqualToString:@"feed"]||(!_feed.works.empty()&&!_restoredWork.length))return;
   douglass::WorkAdmission admission(_feed.works);
   std::vector<Work> works;
- for(NSDictionary *row in DGRankRecommendations(DGCacheReadyItems())){
+ NSArray *items=DGCacheReadyItems();
+ for(auto index:DGRecommendationOrder(items)){
+   NSDictionary *row=items[index];
    Work work=ReadWorkSummary(row);
    if(!DGContentAllowed(work)||!admission.accept(work))continue;
    works.push_back(std::move(work));[_records addObject:row];
@@ -478,11 +510,12 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  _feed.append(std::move(works),true,false);[_collection reloadData];[self updateEmpty:nil];
  DGDiagnostic(@"feed.cached_start",[NSString stringWithFormat:@"items=%lu",(unsigned long)_records.count]);
 }
-- (void)loadFeed:(BOOL)replace {
+- (void)loadFeed:(BOOL)replace { [self loadFeed:replace fromRefresh:NO]; }
+- (void)loadFeed:(BOOL)replace fromRefresh:(BOOL)fromRefresh {
  if(_staticFeed||_loading||!_foreground||_inactive||(!replace&&!_feed.more))return;
  _loading=YES;_failed=NO;[self updateEmpty:nil];
  NSUInteger generation=_generation,request=++_feedRequest;BOOL preserve=replace&&_cachedBootstrap;__weak DGFeed *weakSelf=self;
- [_bridge request:_operation parameters:@{@"refresh":@(_pagination.nextRefresh()),@"cursor":Text(_pagination.cursor()),@"manual":@(_manualRecommendationRefresh&&replace)} completion:^(NSDictionary *result,NSString *error){
+ [_bridge request:_operation parameters:@{@"refresh":@(_pagination.nextRefresh()),@"cursor":Text(_pagination.cursor()),@"manual":@(fromRefresh)} completion:^(NSDictionary *result,NSString *error){
   DGFeed *self=weakSelf;if(!self||generation!=self->_generation||request!=self->_feedRequest)return;
   void (^apply)(void)=^{DGFeed *self=weakSelf;if(!self||generation!=self->_generation||request!=self->_feedRequest)return;
   self->_loading=NO;
@@ -495,31 +528,31 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
     return;
    }
   self->_cachedBootstrap=NO;
-   BOOL reset=replace&&!preserve;
-   douglass::WorkAdmission admission(reset?std::span<const Work>{}:std::span<const Work>{self->_feed.works});
+   const BOOL reset=replace&&!preserve;
+   const BOOL recommendation=[self->_operation isEqualToString:@"feed"];
+   const BOOL avoidOverlap=fromRefresh&&recommendation;
+   douglass::WorkAdmission admission(!reset||avoidOverlap?std::span<const Work>{self->_feed.works}:std::span<const Work>{});
   std::vector<Work> works;NSMutableArray *fresh=[NSMutableArray array];
   NSArray *incoming=Array(result[@"items"]);
-  if([self->_operation isEqualToString:@"feed"])incoming=DGRankRecommendations(incoming);
   for(NSDictionary *record in incoming){
     Work work=ReadWorkSummary(record);
     if(!DGContentAllowed(work)||!admission.accept(work))continue;
     works.push_back(std::move(work));[fresh addObject:record];
   }
-  if(reset&&self->_manualRecommendationRefresh){
+  if(reset&&fromRefresh&&!recommendation&&self->_manualRecommendationRefresh){
    douglass::WorkAdmission existing(self->_feed.works);
    const auto newWork=std::find_if(works.begin(),works.end(),[&](const Work &work){return existing.accept(work);});
    if(newWork==works.end()){
     NSString *next=Text(String(result[@"cursor"]));
-    const BOOL following=[self->_operation isEqualToString:@"followFeed"];
-    const BOOL canRetry=!following||([result[@"more"] boolValue]&&next.length&&![next isEqualToString:@"0"]&&String(next)!=self->_pagination.cursor());
+   const BOOL canRetry=[result[@"more"] boolValue]&&next.length&&![next isEqualToString:@"0"]&&String(next)!=self->_pagination.cursor();
     if(canRetry&&self->_manualFeedRetries<2){
      ++self->_manualFeedRetries;
-     if(following)self->_pagination.accept(String(next),0,true);
-     [self loadFeed:YES];
+     self->_pagination.accept(String(next),0,true);
+     [self loadFeed:YES fromRefresh:YES];
      return;
     }
     [self->_pull endRefreshing];[self endRecommendationFeedback];[self updateEmpty:nil];
-    if(!self->_feed.works.empty())DGToast(self,following?@"暂时没有新的关注作品":@"暂时没有新的推荐作品");
+    if(!self->_feed.works.empty())DGToast(self,@"暂时没有新的关注作品");
     return;
    }
    const NSUInteger firstNew=std::distance(works.begin(),newWork);
@@ -529,6 +562,27 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
     [fresh removeObjectsInRange:NSMakeRange(0,firstNew)];
     [fresh addObjectsFromArray:older];
    }
+  }
+  if(avoidOverlap&&works.empty()&&!self->_feed.works.empty()){
+   if(self->_manualFeedRetries<3&&[result[@"more"] boolValue]){
+    ++self->_manualFeedRetries;
+    [self loadFeed:YES fromRefresh:YES];
+    return;
+   }
+   [self->_pull endRefreshing];[self endRecommendationFeedback];[self updateEmpty:nil];
+   DGToast(self,@"暂时没有新的推荐作品");
+   return;
+  }
+  if(recommendation&&works.size()>1){
+   std::vector<Work> ordered;
+   ordered.reserve(works.size());
+   NSMutableArray *ranked=[NSMutableArray arrayWithCapacity:fresh.count];
+   for(auto index:DGRecommendationOrder(fresh)){
+    ordered.push_back(std::move(works[index]));
+    [ranked addObject:fresh[index]];
+   }
+   works=std::move(ordered);
+   fresh=ranked;
   }
   [self->_pull endRefreshing];[self endRecommendationFeedback];
   NSUInteger before=self->_feed.works.size();
@@ -583,7 +637,8 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
   self->_profileFailures=0;self->_profileCheckedAt=CACurrentMediaTime();
   self->_profile=result;NSString *old=DGCurrentFeedScope();NSString *uid=[result[@"loggedIn"]boolValue]?Text(String(result[@"uid"])):@"";
   if(uid.length||[old isEqualToString:@"anonymous"]||[result[@"authConfirmed"]boolValue])DGSeenScope(uid);
-  if(uid.length){for(const Work &viewed:self->_beforeProfileViews)DGRecordViewed(viewed);self->_beforeProfileViews.clear();}
+  if(uid.length)for(const Work &viewed:self->_beforeProfileViews)DGRecordViewed(viewed);
+  self->_beforeProfileViews.clear();
   if(![old isEqualToString:DGCurrentFeedScope()]){[self->_channelStates removeAllObjects];self->_channelSessions.clear();self->_channelSessions.setScope(String(DGCurrentFeedScope()));
    if(![old isEqualToString:@"anonymous"]){[self resetChannel];}
    else if([self->_operation isEqualToString:@"feed"]){DGCacheIngest(self->_records);[self filtersChanged];}
@@ -605,17 +660,15 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
     __weak DGFeedCell *weakCell=cell;cell.moreAction=^{DGFeed *self=weakSelf;if(!self||self.presentedViewController)return;[self presentMoreSettings];};cell.actionMenuAction=^(CGPoint point){DGFeed *self=weakSelf;if(!self||self.presentedViewController)return;NSMutableDictionary *options=[record mutableCopy];options[@"selectedImage"]=[weakCell selectedImageURL]?:@"";options[@"selectedMotion"]=[weakCell selectedMotionURL]?:@"";options[@"menuOrigin"]=[NSValue valueWithCGPoint:[weakCell.contentView convertPoint:point toView:self.view]];[self presentViewController:DGMakeActions(self->_bridge,options,^{[weakCell saveCurrentFrame];}) animated:YES completion:nil];};cell.viewedAction=^{DGFeed *self=weakSelf;DGFeedCell *view=weakCell;if(!self||!view||self->_pagingMotion)return;
   NSIndexPath *visible=[self->_collection indexPathForCell:view];if(!visible||visible.item!=self->_current||visible.item>=(NSInteger)self->_feed.works.size())return;
   const Work &current=self->_feed.works[visible.item];if(current.id!=String(workID))return;
-  if(!self->_staticFeed&&!self->_profile&&[DGCurrentFeedScope()isEqualToString:@"anonymous"]&&self->_beforeProfileViews.size()<50)
-   self->_beforeProfileViews.push_back(ReadWorkSummary(self->_records[visible.item]));
-  DGRecordViewed(current);[self warmAfterSettling];
+  [self recordViewedWork:current];[self warmAfterSettling];
  };if(_ownsBridge)cell.checkpointAction=^{DGFeed *self=weakSelf;if(self&&!self->_inactive&&CACurrentMediaTime()-self->_checkpointAttemptAt>=15)[self savePlaybackCheckpoint];};
- cell.recommendationWatchAction=^{
+ cell.recommendationWatchAction=^(int strength){
   DGFeed *self=weakSelf;DGFeedCell *view=weakCell;
   if(!self||!view||self->_pagingMotion||self->_inactive||(self->_ownsBridge&&!self->_profile))return;
   NSIndexPath *visible=[self->_collection indexPathForCell:view];
   if(!visible||visible.item!=self->_current||visible.item>=(NSInteger)self->_records.count)return;
   NSDictionary *current=self->_records[visible.item];
-  if([current[@"id"]isEqualToString:workID])DGLearnRecommendation(current);
+  if([current[@"id"]isEqualToString:workID])DGLearnRecommendation(current,strength);
  };
  cell.advanceAction=^BOOL{return [weakSelf advanceWork];};cell.commentsAction=^{[weakSelf showComments:workID];};cell.profileAction=^{DGFeed *self=weakSelf;if(self)[self presentPage:DGMakeProfile(self->_bridge,sec,name,workID)];};
     cell.musicAction=^{DGFeed *self=weakSelf;if(self)[self presentPage:DGMakeMusic(self->_bridge,@{@"id":record[@"musicID"]?:@"",@"url":record[@"music"]?:@"",@"title":record[@"musicTitle"]?:@"作品原声",@"author":record[@"musicAuthor"]?:@"",@"cover":DGMusicArtworkForRecord(record),@"collected":record[@"musicCollected"]?:@NO,@"shareURL":record[@"musicShareURL"]?:@"",@"contextWork":record})];};
@@ -722,6 +775,7 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
 }
 - (void)beginPaging {
  if(_pagingMotion)return;
+ [self recordRenderedWorkAt:_current];
  _pagingPriority=DGBeginAnimationPriority(30);
  _pagingMotion=YES;_pagingOrigin=_current;
  _pagingPlaybackCell=(DGFeedCell *)[_collection cellForItemAtIndexPath:[NSIndexPath indexPathForItem:_current inSection:0]];

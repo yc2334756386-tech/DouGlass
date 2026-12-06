@@ -23,13 +23,13 @@ static NSMutableDictionary<NSString *,DGInteraction *> *DGInteractionEntries(voi
     _like.reset([record[@"liked"] boolValue], Number(record[@"likes"]));
     _collect.reset([record[@"collected"] boolValue], Number(record[@"collects"]));
 }
-- (void)publish {
+- (void)publishWithInterest:(int)interest {
     const auto like = _like.snapshot();
     const auto collect = _collect.snapshot();
     [NSNotificationCenter.defaultCenter postNotificationName:@"DouGlassWorkStateChanged" object:nil userInfo:@{
         @"id":self.identifier, @"liked":@(like.selected), @"collected":@(collect.selected),
         @"likes":@(like.count), @"collects":@(collect.count),
-        @"pendingLike":@(like.pending), @"pendingCollect":@(collect.pending)
+        @"pendingLike":@(like.pending), @"pendingCollect":@(collect.pending), @"recommendationInterest":@(interest)
     }];
 }
 - (void)send:(NSString *)kind {
@@ -37,20 +37,20 @@ static NSMutableDictionary<NSString *,DGInteraction *> *DGInteractionEntries(voi
     auto &toggle = isLike ? _like : _collect;
     const auto request = toggle.beginRequest();
     if (!request) return;
-    [self publish];
+    [self publishWithInterest:0];
     [self.bridge request:kind parameters:@{@"id":self.identifier, @"add":@(*request)} completion:^(NSDictionary *result, NSString *error) {
         if (DGInteractionEntries()[self.identifier] != self) return;
         const BOOL confirmed = !error && [result[@"ok"] boolValue];
         (isLike ? self->_like : self->_collect).finishRequest(confirmed);
         if (!confirmed) DGToast(self.presenter, error ?: @"平台未确认操作，已恢复显示；请稍后核对");
-        [self publish];
+        [self publishWithInterest:confirmed&&*request?(isLike?2:3):0];
         if (confirmed) [self send:kind];
     }];
 }
 - (void)select:(BOOL)add kind:(NSString *)kind {
     ([kind isEqualToString:@"digg"] ? _like : _collect).select(add);
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
-    [self publish];
+    [self publishWithInterest:0];
     dispatch_async(dispatch_get_main_queue(), ^{
         if (DGInteractionEntries()[self.identifier] == self) [self send:kind];
     });

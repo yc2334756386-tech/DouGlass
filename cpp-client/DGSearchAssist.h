@@ -3,6 +3,7 @@
 @interface DGSearchAssist:UIView
 @property(nonatomic,copy) void (^selected)(NSString *keyword);
 @property(nonatomic,copy) void (^fill)(NSString *keyword);
+@property(nonatomic,readonly) UIScrollView *scrollView;
 - (instancetype)initWithBridge:(DGBridge *)bridge;
 - (void)keyword:(NSString *)keyword;
 - (void)remember:(NSString *)keyword;

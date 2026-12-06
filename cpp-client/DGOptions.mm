@@ -33,6 +33,23 @@
 - (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)context{return DGDuration(self.presenting?.38:.24);}
 - (void)animateTransition:(id<UIViewControllerContextTransitioning>)context{
  DGOptions *controller=(DGOptions *)[context viewControllerForKey:self.presenting?UITransitionContextToViewControllerKey:UITransitionContextFromViewControllerKey];UIView *view=controller.view;if(self.presenting){view.frame=context.containerView.bounds;[context.containerView addSubview:view];[view setNeedsLayout];[view layoutIfNeeded];}UIView *panel=[controller transitionPanel];
+ if(controller.actions){
+  UIVisualEffectView *glass=(UIVisualEffectView *)panel;
+  UIVisualEffect *effect=glass.effect;
+  CGAffineTransform offset=CGAffineTransformMakeTranslation(0,36);
+  if(self.presenting){glass.effect=nil;glass.contentView.alpha=0;glass.transform=offset;}
+  DGAnimate(self.presenting?.38:.24,^{
+   glass.effect=self.presenting?effect:nil;
+   glass.contentView.alpha=self.presenting?1:0;
+   glass.transform=self.presenting?CGAffineTransformIdentity:offset;
+  },^(BOOL finished){
+   BOOL complete=!context.transitionWasCancelled;
+   if(!self.presenting&&complete)[view removeFromSuperview];
+   glass.effect=effect;glass.contentView.alpha=1;glass.transform=CGAffineTransformIdentity;
+   [context completeTransition:complete];
+  });
+  return;
+ }
  // Preserve the panel silhouette in both directions instead of scaling a page into a tiny screenshot.
  CGAffineTransform collapsed=CGAffineTransformMakeTranslation(0,36);if(self.presenting){panel.transform=collapsed;panel.alpha=0;}
  DGAnimate(self.presenting?.38:.24,^{panel.transform=self.presenting?CGAffineTransformIdentity:collapsed;panel.alpha=self.presenting?1:0;},^(BOOL done){BOOL complete=!context.transitionWasCancelled;if(!self.presenting&&complete)[view removeFromSuperview];panel.transform=CGAffineTransformIdentity;panel.alpha=1;[context completeTransition:complete];});
@@ -98,7 +115,7 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
 - (id<UIViewControllerAnimatedTransitioning>)animationControllerForPresentedController:(UIViewController *)presented presentingController:(UIViewController *)presenting sourceController:(UIViewController *)source{DGOptionsAnimator *animation=[DGOptionsAnimator new];animation.presenting=YES;return animation;}
 - (id<UIViewControllerAnimatedTransitioning>)animationControllerForDismissedController:(UIViewController *)dismissed{return [DGOptionsAnimator new];}
 - (UIPresentationController *)presentationControllerForPresentedViewController:(UIViewController *)presented presentingViewController:(UIViewController *)presenting sourceViewController:(UIViewController *)source{return [[DGOptionsPresentation alloc]initWithPresentedViewController:presented presentingViewController:presenting];}
-- (void)viewDidLoad{[super viewDidLoad];if(self.actions)_workActions=DGWorkActions(Array(self.work[@"images"]).count,!String(self.work[@"selectedMotion"]).empty());self.view.backgroundColor=UIColor.clearColor;UIButton *dismiss=[UIButton buttonWithType:UIButtonTypeCustom];dismiss.frame=self.view.bounds;dismiss.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[dismiss addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];[self.view addSubview:dismiss];_glass=DGGlassCard(28);[self.view addSubview:_glass];_title=Label(21,UIFontWeightSemibold);_title.text=self.actions?@"作品操作":@"更多设置";[_glass.contentView addSubview:_title];_close=Symbol(@"xmark.circle.fill",self,@selector(close));[_glass.contentView addSubview:_close];_table=[[UITableView alloc]initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];_table.backgroundColor=UIColor.clearColor;_table.dataSource=self;_table.delegate=self;[_glass.contentView addSubview:_table];}
+- (void)viewDidLoad{[super viewDidLoad];if(self.actions)_workActions=DGWorkActions(Array(self.work[@"images"]).count,!String(self.work[@"selectedMotion"]).empty());self.view.backgroundColor=UIColor.clearColor;UIButton *dismiss=[UIButton buttonWithType:UIButtonTypeCustom];dismiss.frame=self.view.bounds;dismiss.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[dismiss addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];[self.view addSubview:dismiss];_glass=self.actions?Glass(28):DGGlassCard(28);[self.view addSubview:_glass];_title=Label(21,UIFontWeightSemibold);_title.text=self.actions?@"作品操作":@"更多设置";[_glass.contentView addSubview:_title];_close=Symbol(@"xmark.circle.fill",self,@selector(close));[_glass.contentView addSubview:_close];_table=[[UITableView alloc]initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];_table.backgroundColor=UIColor.clearColor;_table.dataSource=self;_table.delegate=self;[_glass.contentView addSubview:_table];}
 - (NSArray *)rows{if(!_rows)_rows=@[
  @[Switch(@"过滤广告",@"douglass.filter.ads",@"",NO),Switch(@"过滤直播间",@"douglass.filter.live",@"",YES)],
  @[Switch(@"显示弹幕",@"douglass.danmaku",@"",YES),Segments(@"弹幕范围",@"douglass.danmaku.range",@[@"小范围",@"中范围",@"大范围"],0,@"最大延伸至横屏视频上方"),Range(@"弹幕大小",@"douglass.danmaku.size",12,28,14,1,@""),Segments(@"弹幕颜色",@"douglass.danmaku.color",@[@"白",@"黄",@"粉",@"蓝",@"绿"],0,@""),Action(@"自定义 RGB 颜色",@"rgb",@"填写 R、G、B，范围 0～255"),Switch(@"弹幕实时变色",@"douglass.danmaku.adaptive",@"较大局部平滑变色，黑字无背景模糊",NO),Switch(@"弹幕阴影",@"douglass.danmaku.shadow",@"",YES),Action(@"字体替换",@"font",@"选择系统字体或导入字体文件")],
@@ -126,7 +143,7 @@ static std::vector<DGWorkAction> DGWorkActions(NSUInteger imageCount, bool selec
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path{
  if(self.actions){
   UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-  DGStyleSurface(cell,YES,.88);
+  cell.backgroundConfiguration=[UIBackgroundConfiguration clearConfiguration];
   NSUInteger imageCount=Array(self.work[@"images"]).count;
   const NSUInteger action=static_cast<NSUInteger>(_workActions[path.row]);
   NSString *currentTitle=imageCount?(String(self.work[@"selectedMotion"]).empty()?@"保存当前图片":@"保存实况"):@"保存视频";

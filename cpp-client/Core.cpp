@@ -106,6 +106,48 @@ std::size_t CommentList::appendCommentPage(std::span<const Comment> page, std::o
 std::size_t CommentList::appendCommentPage(std::vector<Comment> &&page, std::optional<bool> latest) {
     return append(std::move(page), latest);
 }
+std::vector<CommentReplyRow> commentReplyRows(const CommentList &items, const std::string &parent) {
+    const auto count=items.size();
+    struct Links { std::size_t firstChild,nextSibling; };
+    std::vector<Links> links(count,{count,count});
+    std::vector<std::size_t> roots;
+    // Build linked sibling lists in reverse to preserve the server's reply order.
+    for(std::size_t index=count;index>0;){
+        --index;
+        const auto &target=items[index].replyToID;
+        const auto ancestor=target.empty()||target==parent?std::nullopt:items.indexOf(target);
+        if(ancestor&&*ancestor!=index){
+            links[index].nextSibling=links[*ancestor].firstChild;
+            links[*ancestor].firstChild=index;
+        } else roots.push_back(index);
+    }
+    std::vector<CommentReplyRow> rows;
+    rows.reserve(count);
+    std::vector<bool> visited(count);
+    std::vector<std::pair<std::size_t,std::size_t>> pending;
+    const auto append=[&](std::size_t root){
+        if(visited[root])return;
+        const auto start=rows.size();
+        const auto visit=[&](std::size_t item,std::size_t depth){
+            visited[item]=true;
+            rows.push_back({item,depth,rows.size()>start,true});
+            if(links[item].firstChild!=count)pending.emplace_back(links[item].firstChild,depth+1);
+        };
+        visit(root,0);
+        while(!pending.empty()){
+            const auto [item,depth]=pending.back();
+            pending.pop_back();
+            const auto sibling=links[item].nextSibling;
+            if(sibling!=count)pending.emplace_back(sibling,depth);
+            if(!visited[item])visit(item,depth);
+        }
+        rows.back().connectedBelow=false;
+    };
+    for(auto root=roots.rbegin();root!=roots.rend();++root)append(*root);
+    // A missing target or a cyclic thread can arrive in a partially loaded page.
+    for(std::size_t index=0;index<count;++index)append(index);
+    return rows;
+}
 std::size_t Feed::append(std::vector<Work> incoming, bool hasMore, bool replace) {
     if (replace) clear();
     std::size_t added = 0;

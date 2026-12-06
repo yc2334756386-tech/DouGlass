@@ -83,6 +83,12 @@ private:
     std::vector<Comment> items_;
     std::unordered_map<std::string,std::size_t> positions_;
 };
+struct CommentReplyRow {
+    std::size_t item,depth;
+    bool connectedAbove,connectedBelow;
+    bool operator==(const CommentReplyRow &) const = default;
+};
+std::vector<CommentReplyRow> commentReplyRows(const CommentList &items, const std::string &parent);
 class Feed {
 public:
     std::vector<Work> works;

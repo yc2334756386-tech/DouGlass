@@ -11,7 +11,7 @@
 @property(nonatomic,copy) BOOL (^advanceAction)(void);
 @property(nonatomic,copy) void (^viewedAction)(void);
 @property(nonatomic,copy) void (^checkpointAction)(void);
-@property(nonatomic,copy) void (^recommendationWatchAction)(void);
+@property(nonatomic,copy) void (^recommendationWatchAction)(int strength);
 @property(nonatomic,strong) DGBridge *bridge;
 @property(nonatomic,weak) UIViewController *presenter;
 - (void)display:(const Work &)work;

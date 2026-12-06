@@ -4,8 +4,8 @@ NSString *DGCurrentFeedScope(void);
 void DGRestoreFeedScope(void);
 BOOL DGIsSeenWork(const Work &work);
 void DGRecordViewed(const Work &work);
-void DGLearnRecommendation(NSDictionary *work);
-NSArray<NSDictionary *> *DGRankRecommendations(NSArray<NSDictionary *> *works);
+void DGLearnRecommendation(NSDictionary *work, int strength);
+std::vector<std::size_t> DGRecommendationOrder(NSArray<NSDictionary *> *works);
 void DGFlushSeen(void);
 
 void DGCacheSetScope(NSString *scope);

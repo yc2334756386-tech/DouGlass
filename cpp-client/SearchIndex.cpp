@@ -1,6 +1,5 @@
 #include "SearchIndex.hpp"
 #include <algorithm>
-#include <numeric>
 #include <unordered_set>
 
 namespace douglass {
@@ -64,28 +63,44 @@ std::vector<std::size_t> SearchIndex::search(std::span<const std::string> tokens
     examined_=0;
     if(cachedRevision_==revision_&&std::equal(tokens.begin(),tokens.end(),previousTokens_.begin(),previousTokens_.end()))
         return previousResults_;
-    std::vector<std::size_t> candidates;
     const std::vector<std::size_t> *smallest=nullptr;
+    const std::vector<std::size_t> *second=nullptr;
     bool absent=false;
-    for(const auto &token:tokens)for(std::size_t i=0;i+2<token.size();++i){
-        auto it=postings_.find(gram(token,i));
-        if(it==postings_.end()){absent=true;break;}
-        if(!smallest||it->second.size()<smallest->size())smallest=&it->second;
+    for(const auto &token:tokens){
+        for(std::size_t i=0;i+2<token.size();++i){
+            const auto it=postings_.find(gram(token,i));
+            if(it==postings_.end()){absent=true;break;}
+            const auto *rows=&it->second;
+            if(rows==smallest||rows==second)continue;
+            if(!smallest||rows->size()<smallest->size()){
+                second=smallest;
+                smallest=rows;
+            }else if(!second||rows->size()<second->size())second=rows;
+        }
+        if(absent)break;
     }
-    bool refinement=cachedRevision_==revision_&&!previousTokens_.empty();
-    for(const auto &previous:previousTokens_){
-        if(std::none_of(tokens.begin(),tokens.end(),[&](const auto &token){return token.find(previous)!=std::string::npos;}))
-            refinement=false;
-    }
-    if(!absent){
-        if(refinement&&(!smallest||previousResults_.size()<=smallest->size()))candidates=previousResults_;
-        else if(smallest)candidates=*smallest;
-        else {candidates.resize(documents_.size());std::iota(candidates.begin(),candidates.end(),0);}
-    }
-    std::vector<std::size_t> results;results.reserve(candidates.size());
-    for(auto row:candidates){
+    const auto refinement=cachedRevision_==revision_&&!previousTokens_.empty()&&
+        std::all_of(previousTokens_.begin(),previousTokens_.end(),[&](const auto &previous){
+            return std::any_of(tokens.begin(),tokens.end(),[&](const auto &token){return token.find(previous)!=std::string::npos;});
+        });
+    const auto *candidates=refinement&&(!smallest||previousResults_.size()<=smallest->size())?&previousResults_:smallest;
+    std::vector<std::size_t> results;
+    const auto inspect=[&](std::size_t row){
         ++examined_;
         if(std::all_of(tokens.begin(),tokens.end(),[&](const auto &token){return documents_[row].text.find(token)!=std::string::npos;}))results.push_back(row);
+    };
+    if(!absent){
+        if(candidates){
+            auto match=second?second->begin():std::vector<std::size_t>::const_iterator{};
+            for(auto row:*candidates){
+                if(second){
+                    match=std::lower_bound(match,second->end(),row);
+                    if(match==second->end())break;
+                    if(*match!=row)continue;
+                }
+                inspect(row);
+            }
+        }else for(std::size_t row=0;row<documents_.size();++row)inspect(row);
     }
     previousTokens_.assign(tokens.begin(),tokens.end()); previousResults_=results; cachedRevision_=revision_;
     return results;

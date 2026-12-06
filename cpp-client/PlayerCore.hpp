@@ -93,6 +93,7 @@ public:
     void firstFrame() noexcept{if(state_.active)state_.receivedFirstFrame=true;}
     bool viewed(double seconds,bool ready,bool photo) noexcept;
     bool watchedForRecommendation(double seconds,double duration,double rate,bool playing,double now) noexcept;
+    int takeRecommendationSignal(const PlayerObservation &observation,double now) noexcept;
     void rebound(double now) noexcept{state_.foregroundRebind=false;resetClocks(now);}
     void resetRecovery() noexcept;
     bool allows(PlayerTask task,const PlayerObservation &) const noexcept;
@@ -105,7 +106,7 @@ public:
 private:
     PlayerState state_;
     double interestTime_=0,interestPosition_=0,interestSampleAt_=0;
-    bool interestRecorded_=false;
+    bool interestRecorded_=false,completionRecorded_=false;
 };
 enum class MotionAction { none,fail,start,preroll };
 struct MotionState {

@@ -25,7 +25,7 @@ std::vector<std::int64_t> FramePreviewCore::nearest(double seconds) const{
 void PlayerCore::resetWork(double now) noexcept{
     bool active=state_.active,inactive=state_.appInactive,paging=state_.pagingMotion;state_=PlayerState{};state_.active=active;state_.appInactive=inactive;state_.pagingMotion=paging;resetClocks(now);boost.end();
     interestTime_=interestSampleAt_=0;
-    interestRecorded_=false;
+    interestRecorded_=completionRecorded_=false;
 }
 void PlayerCore::detach() noexcept{start.reset();continuity.reset();boost.end();gallery.clear();state_.seeking=false;interestSampleAt_=0;}
 bool PlayerCore::activate(bool value) noexcept{bool changed=state_.active!=value;state_.active=value;return changed;}
@@ -45,11 +45,12 @@ bool PlayerCore::beginScrub(bool player,bool rewind) noexcept{if(!player||state_
 bool PlayerCore::finishScrub(double seconds,bool player,double now) noexcept{state_.dragging=false;state_.progressAt=now;state_.seeking=player&&std::isfinite(seconds);return state_.seeking;}
 void PlayerCore::completedSeek(double seconds,double now) noexcept{state_.seeking=false;remember(seconds);progress(seconds,now);}
 bool PlayerCore::viewed(double seconds,bool ready,bool photo) noexcept{
-    if(state_.reportedView||!state_.active||state_.paused||state_.seeking||state_.backgroundMode)return false;
-    if(photo?state_.pagingMotion:(!ready||seconds<=.12))return false;state_.reportedView=true;return true;
+    if(state_.reportedView||!state_.active||state_.paused||state_.seeking||state_.backgroundMode||state_.pagingMotion)return false;
+    if(!ready||(!photo&&(!std::isfinite(seconds)||seconds<0)))return false;
+    return state_.reportedView=true;
 }
 bool PlayerCore::watchedForRecommendation(double seconds,double duration,double rate,bool playing,double now) noexcept{
-    if(interestRecorded_)return false;
+    if(completionRecorded_)return false;
     if(!playing||!std::isfinite(seconds)||!std::isfinite(rate)||rate<=0||!state_.receivedFirstFrame||!state_.active||
        state_.paused||state_.dragging||state_.seeking||state_.pagingMotion||state_.appInactive||state_.backgroundMode){
         interestSampleAt_=0;
@@ -61,8 +62,20 @@ bool PlayerCore::watchedForRecommendation(double seconds,double duration,double 
     interestSampleAt_=now;
     interestPosition_=seconds;
     const double threshold=std::isfinite(duration)&&duration>0?std::clamp(duration*.55,.65,3.):3.;
-    if(interestTime_<threshold)return false;
+    if(interestRecorded_||interestTime_<threshold)return false;
     return interestRecorded_=true;
+}
+int PlayerCore::takeRecommendationSignal(const PlayerObservation &observation,double now) noexcept {
+    const bool meaningful=watchedForRecommendation(observation.seconds,observation.duration,observation.currentRate,
+        observation.activity==PlaybackActivity::playing,now);
+    if(!completionRecorded_&&interestRecorded_&&state_.active&&!state_.paused&&!state_.dragging&&!state_.seeking&&
+       !state_.pagingMotion&&!state_.appInactive&&!state_.backgroundMode&&std::isfinite(observation.duration)&&
+       observation.duration>0&&interestTime_>=observation.duration*.65&&
+       std::isfinite(observation.seconds)&&observation.seconds>=observation.duration*.90){
+        completionRecorded_=true;
+        return 2;
+    }
+    return meaningful?1:0;
 }
 void PlayerCore::resetRecovery() noexcept{state_.recoveries=0;state_.alternateUsed=false;state_.watchdogExhausted=false;}
 bool PlayerCore::allows(PlayerTask task,const PlayerObservation &o) const noexcept{

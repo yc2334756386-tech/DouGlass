@@ -423,7 +423,7 @@ static UIColor *DGReplyLinkColor(void) {
     _threadPath.hidden=!above&&!below;
     const BOOL childReply=depth>0;
     if(childReply){
-        _leading.constant=96+(MIN(depth,3)-1)*12;
+        _leading.constant=104+(MIN(depth,3)-1)*12;
         _avatarWidth.constant=_avatarHeight.constant=22;
         _avatar.layer.cornerRadius=11;
     }
@@ -560,11 +560,7 @@ static UIColor *DGReplyLinkColor(void) {
 @end
 
 namespace {
-struct DGReplyRow {
-    std::size_t item,depth;
-    bool connectedAbove,connectedBelow;
-    bool operator==(const DGReplyRow &) const = default;
-};
+using DGReplyRow=douglass::CommentReplyRow;
 struct DGReplyState {
     douglass::CommentList items;
     std::vector<DGReplyRow> rows;
@@ -581,38 +577,9 @@ struct DGReplyState {
         return std::nullopt;
     }
     void arrange(const std::string &parent) {
-        const std::size_t count=items.size();
-        std::vector<std::vector<std::size_t>> children(count);
-        std::vector<std::size_t> roots;
-        for(std::size_t index=0;index<count;++index){
-            const auto &target=items[index].replyToID;
-            const auto ancestor=target.empty()||target==parent?std::nullopt:items.indexOf(target);
-            if(ancestor&&*ancestor!=index)children[*ancestor].push_back(index);
-            else roots.push_back(index);
-        }
-        const auto previous=std::move(rows);
-        rows.clear();
-        rows.reserve(count);
-        std::vector<bool> visited(count);
-        std::vector<std::pair<std::size_t,std::size_t>> pending;
-        const auto append=[&](std::size_t root){
-            if(visited[root])return;
-            const std::size_t start=rows.size();
-            pending.emplace_back(root,0);
-            while(!pending.empty()){
-                const auto [item,depth]=pending.back();
-                pending.pop_back();
-                if(visited[item])continue;
-                visited[item]=true;
-                rows.push_back({item,depth,rows.size()>start,true});
-                for(auto child=children[item].rbegin();child!=children[item].rend();++child)
-                    pending.emplace_back(*child,depth+1);
-            }
-            rows.back().connectedBelow=false;
-        };
-        for(auto root:roots)append(root);
-        for(std::size_t index=0;index<count;++index)append(index);
-        regrouped=previous.size()>rows.size()||!std::equal(previous.begin(),previous.end(),rows.begin());
+        auto next=douglass::commentReplyRows(items,parent);
+        regrouped=rows.size()>next.size()||!std::equal(rows.begin(),rows.end(),next.begin());
+        rows=std::move(next);
     }
 }; }
 

@@ -1,5 +1,6 @@
 #import "DGFeedCache.h"
 #include "RecommendationPolicy.hpp"
+#include <numeric>
 
 namespace {
 NSString *Scope=@"anonymous";
@@ -38,6 +39,7 @@ void ReadInterests(){
   id entry=saved[i-1];
   if(![entry isKindOfClass:NSDictionary.class])continue;
   douglass::FeedInterest interest{String(entry[@"id"]),String(entry[@"authorID"]),String(entry[@"musicID"]),{}};
+  interest.strength=static_cast<int>(std::clamp<NSInteger>([entry[@"strength"] integerValue],1,3));
   for(id topic in Array(entry[@"topics"])){
    if(interest.topics.size()>=6)break;
    if([topic isKindOfClass:NSString.class]&&[topic length]<=40)interest.topics.push_back(String(topic));
@@ -52,7 +54,7 @@ void FlushInterests(){
  for(const auto &entry:Interests.history()){
   NSMutableArray *topics=[NSMutableArray arrayWithCapacity:entry.topics.size()];
   for(const auto &topic:entry.topics)[topics addObject:Text(topic)];
-  [saved addObject:@{@"id":Text(entry.workID),@"authorID":Text(entry.authorID),@"musicID":Text(entry.musicID),@"topics":topics}];
+  [saved addObject:@{@"id":Text(entry.workID),@"authorID":Text(entry.authorID),@"musicID":Text(entry.musicID),@"topics":topics,@"strength":@(entry.strength)}];
  }
  [NSUserDefaults.standardUserDefaults setObject:saved forKey:InterestsKey()];
 }
@@ -102,20 +104,22 @@ void DGRecordViewed(const Work &work){
  DGCacheConsume(Text(work.id));
  FlushSoon();
 }
-void DGLearnRecommendation(NSDictionary *record){
+void DGLearnRecommendation(NSDictionary *record,int strength){
  if(!record||[record[@"isAd"]boolValue]||[record[@"isLive"]boolValue])return;
  ReadInterests();
- if(Interests.observe(WorkInterest(record))){InterestsDirty=YES;FlushSoon();}
+ auto interest=WorkInterest(record);
+ interest.strength=strength;
+ if(Interests.observe(std::move(interest))){InterestsDirty=YES;FlushSoon();}
 }
-NSArray<NSDictionary *> *DGRankRecommendations(NSArray<NSDictionary *> *works){
- if(works.count<2)return works;
+std::vector<std::size_t> DGRecommendationOrder(NSArray<NSDictionary *> *works){
  ReadInterests();
- if(Interests.history().empty())return works;
+ if(works.count<2||Interests.history().empty()){
+  std::vector<std::size_t> order(works.count);
+  std::iota(order.begin(),order.end(),0);
+  return order;
+ }
  std::vector<douglass::FeedInterest> candidates;
  candidates.reserve(works.count);
  for(NSDictionary *record in works)candidates.push_back(WorkInterest(record));
- const auto order=Interests.order(candidates);
- NSMutableArray *sorted=[NSMutableArray arrayWithCapacity:works.count];
- for(auto index:order)[sorted addObject:works[index]];
- return sorted;
+ return Interests.order(candidates);
 }
