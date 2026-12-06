@@ -74,6 +74,7 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
     double _restoredPosition;BOOL _restoredPaused,_restoredApplied;
     CFTimeInterval _checkpointSavedAt,_checkpointAttemptAt,_lastBecameActive;
     std::vector<Work> _beforeProfileViews;
+    NSUInteger _checkedSeenRevision;
     void (^_deferredFeedUpdate)(void);
     NSMutableSet<NSString *> *_detailRequested;
     NSMutableDictionary<NSString *,NSDictionary *> *_resolvedDetails;
@@ -485,15 +486,17 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  [self loadFeed:YES fromRefresh:YES];
 }
 - (void)recordRenderedWorkAt:(NSInteger)index {
- if(_staticFeed||index<0||index>=(NSInteger)_feed.works.size())return;
+ if(index<0||index>=(NSInteger)_feed.works.size())return;
  DGFeedCell *cell=(DGFeedCell *)[_collection cellForItemAtIndexPath:[NSIndexPath indexPathForItem:index inSection:0]];
  const Work &work=_feed.works[index];
  if([cell hasRenderedMedia]&&[[cell workIdentifier]isEqualToString:Text(work.id)])[self recordViewedWork:work];
 }
 - (void)recordViewedWork:(const Work &)work {
+ const NSUInteger revision=DGSeenRevision();
  if(!_staticFeed&&!_profile&&[DGCurrentFeedScope()isEqualToString:@"anonymous"]&&_beforeProfileViews.size()<50&&!DGIsSeenWork(work))
   _beforeProfileViews.push_back(workSummary(work));
  DGRecordViewed(work);
+ if(revision==_checkedSeenRevision)_checkedSeenRevision=DGSeenRevision();
 }
 - (void)startWithCachedRecommendation {
  if(_staticFeed||![_operation isEqualToString:@"feed"]||(!_feed.works.empty()&&!_restoredWork.length))return;
@@ -746,6 +749,11 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  CGFloat height=_collection.bounds.size.height;if(height<=0)return;
  _current=std::clamp((NSInteger)llround(_collection.contentOffset.y/height),(NSInteger)0,
                      MAX(0,(NSInteger)_feed.works.size()-1));
+ if(_ownsBridge&&_visible&&!_showingMessages&&!self.presentedViewController&&
+    [_operation isEqualToString:@"feed"]&&_checkedSeenRevision!=DGSeenRevision()){
+  _checkedSeenRevision=DGSeenRevision();
+  [self removeFilteredUpcomingWorks];
+ }
  [self ensureWorkAtIndex:_current];
  if(_retainedCommentWorkID.length&&(_current>=(NSInteger)_feed.works.size()||![_retainedCommentWorkID isEqualToString:Text(_feed.works[_current].id)])){_retainedComments=nil;_retainedCommentWorkID=nil;}
  BOOL allowed=!_showingMessages&&_visible&&self.view.window&&(self.presentedViewController==nil||DGOptionsKeepsPlayback(self.presentedViewController))&&DGMusicPlayer()==nil;
@@ -800,6 +808,11 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  if(target<0||target>=(NSInteger)_feed.works.size()||fabs(page-target)>.45)return;
  DGFeedCell *cell=(DGFeedCell *)[_collection cellForItemAtIndexPath:[NSIndexPath indexPathForItem:target inSection:0]];
  if(!cell||cell==_pagingPlaybackCell)return;
+ DGFeedCell *previous=_pagingPlaybackCell;
+ if([previous hasRenderedMedia]){
+  const auto index=_feed.indexOf(String([previous workIdentifier]));
+  if(index)[self recordViewedWork:_feed.works[*index]];
+ }
  [_pagingPlaybackCell active:NO];
  _pagingPlaybackCell=cell;
  [cell active:YES];
@@ -1054,9 +1067,18 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
 }
 - (void)filtersChanged{
  [_channelStates removeAllObjects];_channelSessions.clear();
+ [self removeFilteredUpcomingWorks];
+ [self activate];
+}
+- (void)removeFilteredUpcomingWorks{
  if(_staticFeed||_feed.works.empty())return;std::vector<Work> kept;NSMutableArray *records=[NSMutableArray array],*deleted=[NSMutableArray array];
  for(NSUInteger index=0;index<_feed.works.size();index++){const Work &work=_feed.works[index];if((NSInteger)index<=_current||DGContentAllowed(work)){kept.push_back(work);if(index<_records.count)[records addObject:_records[index]];}else [deleted addObject:[NSIndexPath indexPathForItem:index inSection:0]];}
- if(!deleted.count)return;BOOL more=_feed.more;_feed.append(std::move(kept),more,true);_records=records;[_collection deleteItemsAtIndexPaths:deleted];[self activate];
+ if(!deleted.count)return;
+ const bool more=_feed.more;
+ _feed.append(std::move(kept),more,true);
+ [_records setArray:records];
+ [_history reindex];
+ [_collection deleteItemsAtIndexPaths:deleted];
 }
 - (void)presentPage:(UIViewController *)page{if(!page||self.presentedViewController)return;if(_showingMessages){DGSetEmbeddedMessagesVisible(_messageChannel,NO);page.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(closeMessageDetail)];}for(DGFeedCell *cell in _collection.visibleCells)[cell active:NO];UINavigationController *nav=[[DGNavigationController alloc] initWithRootViewController:page];DGConfigurePageTransition(nav);[self presentViewController:nav animated:YES completion:nil];}
 - (void)closeMessageDetail{[self dismissViewControllerAnimated:YES completion:^{DGSetEmbeddedMessagesVisible(self->_messageChannel,self->_showingMessages);[self activate];}];}

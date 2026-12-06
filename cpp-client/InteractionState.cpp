@@ -82,22 +82,20 @@ std::size_t GalleryScrubber::indexAt(double x) const noexcept{
         (offset-std::copysign(galleryFocusGap,offset))/galleryVisualStride;
     return static_cast<std::size_t>(std::round(bounded(position_+displacement)));
 }
-bool SearchFlow::firstAppearance(bool restored) noexcept{
-    const bool focus=!appeared_&&!restored;appeared_=true;return focus;
-}
 void SearchFlow::expandSearch(double distanceFromTop) noexcept{
-    if(results_&&std::isfinite(distanceFromTop))expansionAt_=std::max(0.,distanceFromTop);
+    if(std::isfinite(distanceFromTop))expansionAt_=std::max(0.,distanceFromTop);
 }
 double SearchFlow::collapseProgress(double distanceFromTop) noexcept{
-    if(!results_||!std::isfinite(distanceFromTop))return 0.;
-    constexpr double start=32.,travel=184.;
+    if(!std::isfinite(distanceFromTop))return 0.;
+    constexpr double start=72.,travel=248.;
     double distance=std::max(0.,distanceFromTop);
     if(expansionAt_){
         const double moved=std::abs(distance-*expansionAt_);
         if(moved>=start+travel||distance<=start)expansionAt_.reset();
         else distance=std::min(distance,moved);
     }
-    return std::clamp((distance-start)/travel,0.,1.);
+    const double progress=std::clamp((distance-start)/travel,0.,1.);
+    return progress*progress*(3.-2.*progress);
 }
 SearchBack SearchFlow::back() noexcept{
     if(!results_)return SearchBack::close;

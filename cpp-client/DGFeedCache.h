@@ -3,6 +3,7 @@
 NSString *DGCurrentFeedScope(void);
 void DGRestoreFeedScope(void);
 BOOL DGIsSeenWork(const Work &work);
+NSUInteger DGSeenRevision(void);
 void DGRecordViewed(const Work &work);
 void DGLearnRecommendation(NSDictionary *work, int strength);
 std::vector<std::size_t> DGRecommendationOrder(NSArray<NSDictionary *> *works);

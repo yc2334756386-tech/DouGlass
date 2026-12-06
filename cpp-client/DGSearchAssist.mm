@@ -2,6 +2,7 @@
 #include "ListPolicy.hpp"
 #include "SearchIndex.hpp"
 static NSString *const DGSearchHistoryKey=@"douglass.searchHistory.v1";
+static constexpr NSUInteger DGVisibleSearchSuggestions=7;
 @interface DGSearchAssist()<UITableViewDataSource,UITableViewDelegate>
 @end
 @implementation DGSearchAssist{
@@ -56,6 +57,7 @@ static NSString *const DGSearchHistoryKey=@"douglass.searchHistory.v1";
  }];
 }
 - (void)layoutSubviews{[super layoutSubviews];_glass.frame=self.bounds;_table.frame=_glass.bounds;_header.frame=CGRectMake(0,0,self.bounds.size.width,42);_title.frame=CGRectMake(20,6,self.bounds.size.width-130,30);_clear.frame=CGRectMake(self.bounds.size.width-102,3,86,36);}
+- (CGFloat)preferredHeight{return 42+MAX((NSUInteger)1,_words.count)*_table.rowHeight;}
 - (NSArray<NSString *> *)history{NSMutableArray *valid=[NSMutableArray array];for(id word in Array([NSUserDefaults.standardUserDefaults objectForKey:DGSearchHistoryKey]))if([word isKindOfClass:NSString.class]&&[word length])[valid addObject:word];return valid;}
 - (void)editHistory:(NSString *)keyword remove:(BOOL)remove {
  if(!keyword.length)return;
@@ -67,14 +69,22 @@ static NSString *const DGSearchHistoryKey=@"douglass.searchHistory.v1";
  [NSUserDefaults.standardUserDefaults setObject:saved forKey:DGSearchHistoryKey];
 }
 - (void)remember:(NSString *)keyword{[self editHistory:keyword remove:NO];}
-- (void)clearHistory{[NSUserDefaults.standardUserDefaults removeObjectForKey:DGSearchHistoryKey];[self keyword:@""];}
+- (void)clearHistory{[NSUserDefaults.standardUserDefaults removeObjectForKey:DGSearchHistoryKey];[self keyword:@""];if(self.onHistoryChanged)self.onHistoryChanged();}
 - (void)deleteHistoryWord:(NSString *)word{
  if(_keyword.length||!word.length)return;
- [self editHistory:word remove:YES];[self keyword:@""];
+ [self editHistory:word remove:YES];[self keyword:@""];if(self.onHistoryChanged)self.onHistoryChanged();
 }
 - (void)deleteWord:(UIButton *)button{if(button.tag>=0&&button.tag<(NSInteger)_words.count)[self deleteHistoryWord:_words[button.tag]];}
 - (void)keyword:(NSString *)keyword{
- _keyword=[keyword stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]?:@"";NSUInteger generation=++_generation;_clear.hidden=_keyword.length>0;_title.text=_keyword.length?@"猜您想搜":@"搜索历史";_words=_keyword.length?@[]:[self history];_empty.text=_words.count?@"":_keyword.length?@"正在读取联想词…":@"还没有搜索历史";[_table reloadData];if(!_keyword.length)return;
+ _keyword=[keyword stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]?:@"";
+ NSUInteger generation=++_generation;_title.text=_keyword.length?@"猜您想搜":@"搜索历史";
+ _words=_keyword.length?@[]:[self history];
+ if(!_keyword.length&&self.historyLimit&&_words.count>self.historyLimit)
+  _words=[_words subarrayWithRange:NSMakeRange(0,self.historyLimit)];
+ _clear.hidden=_keyword.length>0||!_words.count;
+ _empty.text=_words.count?@"":_keyword.length?@"正在读取联想词…":@"还没有搜索历史";
+ [_table reloadData];[_table setContentOffset:CGPointZero animated:NO];
+ if(!_keyword.length)return;
  NSString *query=_keyword.copy;
  if(auto cached=_suggestions.get(String(query),CACurrentMediaTime())){[self showSuggestions:*cached];return;}
  __weak DGSearchAssist *weak=self;dispatch_after(dispatch_time(DISPATCH_TIME_NOW,160*NSEC_PER_MSEC),dispatch_get_main_queue(),^{DGSearchAssist *self=weak;if(!self||generation!=self->_generation)return;[self->_bridge request:@"suggest" parameters:@{@"kw":query} completion:^(NSDictionary *result,NSString *error){DGSearchAssist *self=weak;if(!self)return;
@@ -85,7 +95,10 @@ static NSString *const DGSearchHistoryKey=@"douglass.searchHistory.v1";
  }];});
 }
 - (void)showSuggestions:(const std::vector<std::string> &)suggestions{
- NSMutableArray *words=[NSMutableArray arrayWithCapacity:suggestions.size()];for(const auto &word:suggestions)[words addObject:Text(word)];_words=words.copy;_empty.text=words.count?@"":@"暂无联想，按搜索键提交当前关键词";[_table reloadData];
+ const auto count=std::min(suggestions.size(),static_cast<std::size_t>(DGVisibleSearchSuggestions));
+ NSMutableArray *words=[NSMutableArray arrayWithCapacity:count];
+ for(std::size_t index=0;index<count;++index)[words addObject:Text(suggestions[index])];
+ _words=words.copy;_empty.text=words.count?@"":@"暂无联想，按搜索键提交当前关键词";[_table reloadData];
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section{return _words.count;}
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path{

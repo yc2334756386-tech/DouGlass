@@ -3,12 +3,14 @@
 #include "SearchIndex.hpp"
 #include "ClientPolicy.hpp"
 #include "InteractionState.hpp"
+#include "ChannelState.hpp"
 #import "DGSearchAssist.h"
 #import "DGMusicIndex.h"
 #import "DGDiagnostics.h"
 #import "DGNavigationResume.h"
 #import "DGWorkDetails.h"
 #import "DGAnimation.h"
+#import "DGFeedCache.h"
 
 UIViewController *DGMakeFollowing(DGBridge *, NSString *, NSString *);
 
@@ -335,6 +337,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
 @property(nonatomic) UIEdgeInsets chromeInsets;
 - (void)setSuggestions:(NSArray<NSString *> *)words;
 - (void)setCollapse:(CGFloat)progress spring:(BOOL)spring;
+- (void)trackCollapse:(CGFloat)progress;
 - (void)layoutFilters;
 - (void)layoutSearchBar;
 @end
@@ -347,6 +350,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
     UIVisualEffectView *_legacyBackdrop;
     CGFloat _suggestionsWidth;
     CGFloat _collapse;
+    BOOL _compactEndpoint;
     UIViewPropertyAnimator *_spring;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -468,6 +472,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
 - (void)setCollapse:(CGFloat)progress spring:(BOOL)spring {
     const BOOL reduceMotion=UIAccessibilityIsReduceMotionEnabled();
     if(reduceMotion)progress=progress>=.5?1:0;
+    if(progress==0||progress==1)_compactEndpoint=progress==1;
     if(_collapse==progress)return;
     if(_spring.state==UIViewAnimatingStateActive)[_spring stopAnimation:YES];
     _spring=nil;
@@ -480,9 +485,19 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
     }
     if(spring&&self.window&&!reduceMotion){
         __weak DGSearchHeader *weak=self;
-        _spring=[[UIViewPropertyAnimator alloc]initWithDuration:.62 dampingRatio:.70 animations:^{[weak layoutSearchBar];}];
+        _spring=[[UIViewPropertyAnimator alloc]initWithDuration:.76 dampingRatio:.73 animations:^{[weak layoutSearchBar];}];
+        _spring.userInteractionEnabled=YES;
         [_spring startAnimation];
     }else [UIView performWithoutAnimation:^{[self layoutSearchBar];}];
+}
+- (void)trackCollapse:(CGFloat)progress {
+    if(progress<=0||progress>=1){[self setCollapse:progress spring:YES];return;}
+    // Reserve only the last part of the current movement for the spring.
+    constexpr CGFloat springTravel=.11;
+    const CGFloat position=_compactEndpoint
+        ? progress+springTravel*(1-progress)*(1-progress)
+        : progress-springTravel*progress*progress;
+    [self setCollapse:position spring:NO];
 }
 - (void)layoutSearchBar {
     const UIEdgeInsets safe=self.chromeInsets;
@@ -660,7 +675,14 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     BOOL _layingOutSearchHeader,_searchHeaderReady;
     UIView *_searchResultsHeader;
     UIButton *_dismissSearchAssist;
-    BOOL _editingSearch;
+    BOOL _editingSearch,_expandedSearchButton;
+    UIView *_discoveryHeader;
+    DGSearchAssist *_searchHistory;
+    UILabel *_discoveryTitle;
+    douglass::FeedPagination _discoveryPage;
+    douglass::WorkAdmission _discoveryAdmission;
+    BOOL _moreDiscovery,_refreshingDiscovery;
+    NSString *_discoveryScope;
     DGSearchCreatorCard *_creatorCard;
     DGSearchTab _searchTab;
     NSString *_searchRequestID,*_extrasQuery;
@@ -718,6 +740,9 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     if(_mode==DGExploreSearch){
         _dismissSearchAssist=[UIButton buttonWithType:UIButtonTypeCustom];
         _dismissSearchAssist.isAccessibilityElement=NO;
+        _dismissSearchAssist.backgroundColor=[UIColor.blackColor colorWithAlphaComponent:.17];
+        _dismissSearchAssist.alpha=0;
+        _dismissSearchAssist.hidden=YES;
         [_dismissSearchAssist addTarget:self action:@selector(dismissSearchSuggestions) forControlEvents:UIControlEventTouchUpInside];
         [self.view insertSubview:_dismissSearchAssist belowSubview:_searchHeader];
         _assist=[[DGSearchAssist alloc]initWithBridge:_bridge];
@@ -732,6 +757,17 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
             [self->_assist keyword:word];
         };
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardChanged:) name:UIKeyboardWillChangeFrameNotification object:nil];
+        _discoveryHeader=[UIView new];
+        _searchHistory=[[DGSearchAssist alloc]initWithBridge:_bridge];
+        _searchHistory.historyLimit=3;
+        [_searchHistory keyword:@""];
+        [_searchHistory setPresented:YES];
+        _searchHistory.selected=_assist.selected;
+        _searchHistory.onHistoryChanged=^{[weak layoutSearchResultsHeader];};
+        [_discoveryHeader addSubview:_searchHistory];
+        _discoveryTitle=Label(17,UIFontWeightSemibold);
+        _discoveryTitle.text=@"推荐作品";
+        [_discoveryHeader addSubview:_discoveryTitle];
     }
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateMusicPlayback) name:@"DGMusicStateChanged" object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(musicIndexLoaded) name:@"DGMusicIndexLoaded" object:nil];
@@ -739,12 +775,12 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(workRelationshipChanged:) name:@"DGRelationshipChanged" object:nil];
     if(self.resumeData){[self applyResumeData];}
     else if(_mode==DGExploreProfile)[self loadProfile];
-    else if(_mode==DGExploreSearch){[self updateSearchPresentation];_page.stop();_empty.text=@"搜索视频与图文作品";[_footer setTitle:@"输入关键词并搜索" forState:UIControlStateNormal];}
+    else if(_mode==DGExploreSearch){[self updateSearchPresentation];}
     else if(_mode==DGExploreFollowing&&!self.sec.length)[self loadFollowingIdentity];
     else if(_mode==DGExploreMusic){[self seedKnownMusicWorks];[self updateMusicHeader];if([self.music[@"contextWork"]isKindOfClass:NSDictionary.class])[self resolveMusicIdentifier];else{[self loadMusicDetail];[self loadPage];}}
     else [self loadPage];
 }
-- (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];if(_mode==DGExploreSearch)DGDiagnosticMemory(@"search.visible");if(_mode==DGExploreSearch&&_searchFlow.firstAppearance(self.resumeData!=nil))[_search becomeFirstResponder];DGSaveNavigationResume(self.view.window);[self locateIfNeeded];if(_libraryQuery.length&&_page.hasMore()&&(_selectedTab!=0||![self listed].count))[self loadPage];__weak DGExplore *weak=self;dispatch_async(dispatch_get_main_queue(),^{DGAfterAnimations(^{DGExplore *view=weak;if(view&&view->_workCountsChanged&&view.navigationController.topViewController==view){view->_workCountsChanged=NO;[view reloadList];}});});}
+- (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];if(_mode==DGExploreSearch&&!_searchFlow.showingResults())[self resumeDiscovery];DGSaveNavigationResume(self.view.window);[self locateIfNeeded];if(_libraryQuery.length&&_page.hasMore()&&(_selectedTab!=0||![self listed].count))[self loadPage];__weak DGExplore *weak=self;dispatch_async(dispatch_get_main_queue(),^{DGAfterAnimations(^{DGExplore *view=weak;if(view&&view->_workCountsChanged&&view.navigationController.topViewController==view){view->_workCountsChanged=NO;[view reloadList];}});});}
 - (NSDictionary *)dgResumeState {
  if(!_table)return self.resumeData;
  const NSUInteger scale=[self peopleRows]||[self musicRows]?1:[self workColumns];
@@ -754,7 +790,8 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  NSString *anchorID=DGValue(anchorRecord[[self peopleRows]?@"sec":@"id"]);
  NSUInteger location=anchorRecord?[_records indexOfObject:anchorRecord]:0;if(location==NSNotFound)location=0;
  NSUInteger start=location>90?((location-90)/scale)*scale:0,count=MIN((NSUInteger)180,_records.count-start);
- NSArray *records=[_records subarrayWithRange:NSMakeRange(start,count)];
+ const BOOL discovering=_mode==DGExploreSearch&&!_searchFlow.showingResults();
+ NSArray *records=discovering?@[]:[_records subarrayWithRange:NSMakeRange(start,count)];
  CGFloat inset=first?CGRectGetMinY([_table rectForRowAtIndexPath:first])-_table.contentOffset.y:0;
  return @{@"kind":@"explore",@"mode":@(_mode),@"sec":self.sec?:@"",@"uid":self.uid?:@"",@"name":self.displayName?:@"",@"locate":self.locate?:@"",@"music":self.music?:@{},@"person":_person?:@{},@"own":@(_own),@"tab":@(_selectedTab),@"searchTab":@(_searchTab),@"searchSort":@(_searchSort),@"searchRequestID":_searchRequestID?:@"",@"searchInput":@(!_searchFlow.showingResults()),@"query":_query?:@"",@"draft":_search.text?:@"",@"libraryQuery":_libraryQuery?:@"",@"profileSearch":@(_profileSearchOpen),@"webImport":@(_webImportMode),@"records":records,@"cursor":Text(_page.cursor()),@"more":@(_page.hasMore()&&start+count==_records.count),@"offset":@(_table.contentOffset.y),@"anchorID":anchorID,@"anchorInset":@(inset)};
 }
@@ -769,7 +806,9 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  [self updateSearchSort];
  _query=DGValue(state[@"query"]);_search.text=DGValue(state[@"draft"]);_libraryQuery=DGValue(state[@"libraryQuery"]);_librarySearch.text=_libraryQuery;
  _profileSearchOpen=[state[@"profileSearch"]boolValue];_webImportMode=_mode==DGExploreMusic&&[state[@"webImport"]boolValue];_page.reset(String(state[@"cursor"]),[state[@"more"] boolValue]);
- for(id value in Array(state[@"records"])){
+ const BOOL restoreSearchResults=_mode!=DGExploreSearch||![state[@"searchInput"] boolValue];
+ if(_mode==DGExploreSearch&&restoreSearchResults)_searchFlow.results();
+ for(id value in (restoreSearchResults?Array(state[@"records"]):@[])){
   if(![value isKindOfClass:NSDictionary.class])continue;NSDictionary *record=value;NSString *identifier=DGValue(record[[self peopleRows]?@"sec":@"id"]);
   if(!identifier.length||[_ids containsObject:identifier])continue;
   if(![self peopleRows]&&![self musicRows]&&!ReadWorkSummary(record).playable())continue;
@@ -781,10 +820,10 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     if([state[@"searchInput"]boolValue])_searchFlow.input();else _searchFlow.results();
     [self updateSearchPresentation];
     if(_searchFlow.showingResults()){[self loadSearchSuggestions];[self loadSearchCreator];}
-    else [_assist keyword:@""];
+    else {_search.text=@"";}
  }
  _empty.text=_records.count?@"":@"已恢复上次页面，可下拉刷新";[_footer setTitle:_page.hasMore()?@"继续加载":@"已恢复上次列表，可下拉刷新" forState:UIControlStateNormal];_footer.enabled=_page.hasMore();
- _restoreListPosition=YES;[self changedListRecords];[self reloadList];[self.view setNeedsLayout];
+ _restoreListPosition=restoreSearchResults;[self changedListRecords];[self reloadList];[self.view setNeedsLayout];
  if(_mode==DGExploreProfile&&!_person)[self loadProfile];
 }
 - (void)viewWillAppear:(BOOL)animated {
@@ -918,7 +957,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     const CGFloat listWidth=MAX(0,CGRectGetWidth(bounds)-safe.left-safe.right);
     _table.frame=CGRectMake(safe.left,listTop,listWidth,MAX(0,CGRectGetHeight(bounds)-listTop));
     const CGFloat panelTop=safe.top+headerHeight+5;
-    const CGFloat panelHeight=MAX(0,MIN(CGRectGetHeight(bounds)*.48,keyboardBottom-panelTop-10));
+    const CGFloat panelHeight=MAX(0,MIN(CGRectGetHeight(bounds)*.48,keyboardBottom-panelTop-64));
     _assist.frame=CGRectMake(safe.left+12,panelTop,MAX(0,listWidth-24),panelHeight);
     _dismissSearchAssist.frame=bounds;
     [self layoutSearchResultsHeader];
@@ -927,7 +966,16 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
 }
 - (void)layoutSearchResultsHeader {
     if(!_searchFlow.showingResults()){
-        if(_table.tableHeaderView==_searchResultsHeader)_table.tableHeaderView=nil;
+        const CGFloat width=CGRectGetWidth(_table.bounds);
+        if(width<=0||!_discoveryHeader)return;
+        const CGFloat historyHeight=_searchHistory.preferredHeight;
+        _searchHistory.frame=CGRectMake(12,2,MAX(0,width-24),historyHeight);
+        _discoveryTitle.frame=CGRectMake(16,historyHeight+15,MAX(0,width-32),25);
+        const CGSize size=CGSizeMake(width,historyHeight+49);
+        if(_table.tableHeaderView!=_discoveryHeader||!CGSizeEqualToSize(_discoveryHeader.bounds.size,size)){
+            _discoveryHeader.frame=(CGRect){CGPointZero,size};
+            _table.tableHeaderView=_discoveryHeader;
+        }
         return;
     }
     const CGFloat width=CGRectGetWidth(_table.bounds);
@@ -1246,7 +1294,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     _play.enabled=DGValue(self.music[@"url"]).length>0;_collectMusic.enabled=DGValue(self.music[@"id"]).length>0;[_collectMusic setImage:[UIImage systemImageNamed:[self.music[@"collected"]boolValue]?@"star.fill":@"star"] forState:UIControlStateNormal];[self updateMusicPlayback];
 }
 - (BOOL)musicRows{return _mode==DGExploreProfile&&_own&&_selectedTab==3;}
-- (BOOL)peopleRows{return _mode==DGExploreFollowing||(_mode==DGExploreSearch&&_searchTab==DGSearchPeople);}
+- (BOOL)peopleRows{return _mode==DGExploreFollowing||(_mode==DGExploreSearch&&_searchFlow.showingResults()&&_searchTab==DGSearchPeople);}
 - (NSUInteger)workColumns{return _mode==DGExploreSearch?2:3;}
 - (BOOL)showsLibrarySearch {
  if(_mode!=DGExploreProfile||[self musicRows])return NO;
@@ -1266,6 +1314,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
 }
 - (NSArray<NSDictionary *> *)listed {
  if(_mode==DGExploreSearch&&![self peopleRows]){
+  if(!_searchFlow.showingResults())return _records;
   const BOOL filter=_searchTab==DGSearchVideos||_searchTab==DGSearchPhotos;
   if(!filter&&_searchSort==DGSearchRelevance)return _records;
   if(!_filteredWorks){
@@ -1336,9 +1385,92 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
 }
 - (void)refresh {
     if(_mode==DGExploreProfile&&!_person){[self loadProfile];[_refresh endRefreshing];return;}
-    if(_mode==DGExploreSearch&&!_query.length){[_refresh endRefreshing];return;}
+    if(_mode==DGExploreSearch&&!_searchFlow.showingResults()){[self refreshDiscovery];return;}
     if(_mode==DGExploreSearch)_extrasQuery=nil;
     [self resetList];
+}
+- (void)resumeDiscovery {
+    if(![_discoveryScope isEqualToString:DGCurrentFeedScope()]){[self refreshDiscovery];return;}
+    NSIndexSet *seen=[_records indexesOfObjectsPassingTest:^BOOL(NSDictionary *record,NSUInteger index,BOOL *stop){
+        return !DGContentAllowed(ReadWorkSummary(record));
+    }];
+    if(seen.count){
+        [_records removeObjectsAtIndexes:seen];
+        [_history reindex];
+        [self changedListRecords];
+        [self reloadList];
+        [self updateSearchCollapse];
+    }
+    if(_records.count<8&&_moreDiscovery&&!_failed)[self loadDiscoveryPage];
+}
+- (void)refreshDiscovery {
+    ++_generation;
+    _loading=NO;
+    _failed=NO;
+    _moreDiscovery=YES;
+    _refreshingDiscovery=YES;
+    _discoveryScope=DGCurrentFeedScope().copy;
+    _discoveryPage.reopen();
+    _discoveryAdmission=douglass::WorkAdmission{};
+    [_records removeAllObjects];
+    [_history reindex];
+    [_listIndex clear];
+    _indexChanges.reset();
+    [self changedListRecords];
+    [_searchHistory keyword:@""];
+    [self reloadList];
+    [_table setContentOffset:CGPointMake(0,-_table.adjustedContentInset.top) animated:NO];
+    [self updateSearchCollapse];
+    [self loadDiscoveryPage];
+}
+- (void)loadDiscoveryPage {
+    if(_loading||!_moreDiscovery)return;
+    _loading=YES;
+    _failed=NO;
+    _footer.enabled=NO;
+    [_footer setTitle:@"" forState:UIControlStateNormal];
+    [_pageSpinner startAnimating];
+    _empty.text=@"";
+    const NSUInteger generation=_generation;
+    const BOOL fresh=_refreshingDiscovery;
+    _refreshingDiscovery=NO;
+    __weak DGExplore *weak=self;
+    [_bridge request:@"feed" parameters:@{@"refresh":@(_discoveryPage.nextRefresh()),
+        @"cursor":Text(_discoveryPage.cursor()),@"manual":@(fresh),@"_backgroundSearch":@YES}
+        completion:^(NSDictionary *result,NSString *error){
+        DGExplore *self=weak;
+        if(!self||generation!=self->_generation||self->_searchFlow.showingResults())return;
+        self->_loading=NO;
+        if(![self->_discoveryScope isEqualToString:DGCurrentFeedScope()]){
+            if(self.navigationController.topViewController==self)[self refreshDiscovery];
+            return;
+        }
+        NSMutableArray<NSDictionary *> *candidates=[NSMutableArray array];
+        if(!error)for(id value in Array(result[@"items"])){
+            if(![value isKindOfClass:NSDictionary.class])continue;
+            Work work=ReadWorkSummary(value);
+            if(!work.isLive&&DGContentAllowed(work)&&self->_discoveryAdmission.accept(work))
+                [candidates addObject:value];
+        }
+        const NSUInteger before=self->_records.count;
+        for(auto index:DGRecommendationOrder(candidates))[self->_records addObject:candidates[index]];
+        if(!error)self->_moreDiscovery=self->_discoveryPage.accept(String(result[@"cursor"]),candidates.count,[result[@"more"] boolValue]);
+        self->_failed=error!=nil;
+        if(candidates.count){
+            [self appendedListRecordsFrom:before];
+            [self reloadList];
+        }
+        if(!error&&self->_moreDiscovery&&(!candidates.count||self->_records.count<8)&&
+            self.navigationController.topViewController==self){
+            [self loadDiscoveryPage];
+            return;
+        }
+        [self->_pageSpinner stopAnimating];
+        [self->_refresh endRefreshing];
+        self->_footer.enabled=self->_moreDiscovery;
+        NSString *title=error?@"加载失败，轻点重试":self->_moreDiscovery?@"继续加载":@"暂时没有更多未看作品";
+        [self->_footer setTitle:title forState:UIControlStateNormal];
+    }];
 }
 - (void)resetList {
     self.resumeData=nil;_restoreListPosition=NO;_searchRequestID=nil;[_detailRequested removeAllObjects];
@@ -1350,6 +1482,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     return @[@"works",@"likes",@"collections",@"musicList"][_selectedTab];
 }
 - (void)loadPage {
+    if(_mode==DGExploreSearch&&!_searchFlow.showingResults()){[self loadDiscoveryPage];return;}
     if(_mode==DGExploreProfile&&!_person){[self loadProfile];return;}
     if(_loading||!_page.hasMore()||_refreshingMusicID)return;if(_mode==DGExploreSearch&&!_query.length)return;
     if(_mode==DGExploreMusic&&!DGValue(self.music[@"id"]).length){[self resolveMusicIdentifier];return;}
@@ -1451,48 +1584,53 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
 }
 - (void)searchTextChanged { [_assist keyword:_search.text]; }
 - (void)reopenSearchField {
-    if(!_searchFlow.showingResults()||_editingSearch)return;
+    if(_editingSearch||_expandedSearchButton)return;
     [_table stopScrollingAndZooming];
     _searchFlow.expandSearch(_table.contentOffset.y+_table.adjustedContentInset.top);
+    _expandedSearchButton=YES;
     [_searchHeader setCollapse:0 spring:YES];
+    [self updateSearchPresentation];
 }
 - (void)updateSearchCollapse {
-    if(!_searchHeaderReady||_layingOutSearchHeader||_editingSearch||!_searchFlow.showingResults())return;
+    if(!_searchHeaderReady||_layingOutSearchHeader||_editingSearch||_expandedSearchButton)return;
     const CGFloat distance=_table.contentOffset.y+_table.adjustedContentInset.top;
-    [_searchHeader setCollapse:_searchFlow.collapseProgress(distance) spring:NO];
+    [_searchHeader trackCollapse:_searchFlow.collapseProgress(distance)];
 }
 - (void)dismissSearchSuggestions {
-    if(!_editingSearch)return;
+    if(!_editingSearch&&!_expandedSearchButton)return;
     _editingSearch=NO;
+    _expandedSearchButton=NO;
     [_search resignFirstResponder];
-    if(_searchFlow.showingResults())_search.text=_query;
+    _search.text=_searchFlow.showingResults()?_query:@"";
+    _searchFlow.endExpansion();
     [self updateSearchPresentation];
     [self updateSearchCollapse];
 }
 - (void)updateSearchPresentation {
     const BOOL results=_searchFlow.showingResults();
-    if(!results)[_searchHeader setCollapse:0 spring:NO];
     _searchHeader.results=results;
-    const BOOL showAssist=_editingSearch||!results;
-    [_assist setPresented:showAssist];
-    _dismissSearchAssist.hidden=!_editingSearch||!results;
-    _table.hidden=!results;
-    _table.accessibilityElementsHidden=_editingSearch;
+    [_assist setPresented:_editingSearch];
+    const BOOL dimmed=_editingSearch||_expandedSearchButton;
+    _dismissSearchAssist.hidden=NO;
+    _dismissSearchAssist.userInteractionEnabled=dimmed;
+    _table.accessibilityElementsHidden=dimmed;
+    void (^shade)(void)=^{self->_dismissSearchAssist.alpha=dimmed?1:0;};
+    if(self.view.window&&!UIAccessibilityIsReduceMotionEnabled())
+        [UIView animateWithDuration:.25 delay:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:shade completion:nil];
+    else [UIView performWithoutAnimation:shade];
     [self.view setNeedsLayout];
 }
 - (void)searchBack {
-    if(_editingSearch&&_searchFlow.showingResults()){[self dismissSearchSuggestions];return;}
+    if(_editingSearch||_expandedSearchButton){[self dismissSearchSuggestions];return;}
     DGDiagnostic(@"search.back",_searchFlow.showingResults()?@"from=results":@"from=input");
     if(_searchFlow.back()==douglass::SearchBack::close){[self close];return;}
-    ++_generation;
-    _loading=NO;
-    [_pageSpinner stopAnimating];
+    ++_extrasGeneration;
+    _extrasQuery=nil;
+    _query=@"";
+    _search.text=@"";
     [_refresh endRefreshing];
-    [_search resignFirstResponder];
     [self updateSearchPresentation];
-    [_table setContentOffset:CGPointMake(0,-_table.adjustedContentInset.top) animated:NO];
-    [_assist keyword:@""];
-    [self reloadList];
+    [self refreshDiscovery];
     DGSaveNavigationResume(self.view.window);
 }
 - (void)submitSearchField { [self submitSearch:_search.text]; }
@@ -1501,9 +1639,15 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     if(!query.length)return;
     DGDiagnosticMemory(@"search.submit");
     _editingSearch=NO;
+    _expandedSearchButton=NO;
     _search.text=query;
     [_assist remember:query];
     [_search resignFirstResponder];
+    if(!_searchFlow.showingResults()){
+        _searchTab=DGSearchAll;
+        _searchHeader.tab=_searchTab;
+        [self updateSearchSort];
+    }
     _searchFlow.results();
     _query=query;
     _searchPage=nil;
@@ -1653,10 +1797,9 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
   return;
  }
  _workCountsChanged=NO;
- const BOOL input=_mode==DGExploreSearch&&!_searchFlow.showingResults();
- NSArray *old=_displayRecords?:@[],*next=input?@[]:[[self listed]copy];
+ NSArray *old=_displayRecords?:@[],*next=[[self listed]copy];
  BOOL people=[self peopleRows],music=[self musicRows];const NSUInteger columns=people||music?1:[self workColumns];
- const BOOL rebuild=_displayPeople!=people||_displayMusic!=music||input||
+ const BOOL rebuild=_displayPeople!=people||_displayMusic!=music||
      [_table numberOfRowsInSection:0]!=(NSInteger)((old.count+columns-1)/columns);
  NSString *identityKey=people?@"sec":@"id";
  auto plan=_displayList.listUpdatePlan(next.count,columns,rebuild,[&](std::size_t index,bool required)->std::optional<std::string>{
@@ -1665,7 +1808,6 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
      return String(record[identityKey]);
  });
  _returnSource=nil;_returnSourceID=nil;_displayPeople=people;_displayMusic=music;_displayRecords=next;
- _footer.hidden=input;
  if(plan.rebuild)[_table reloadData];else{
   NSMutableArray *reload=[NSMutableArray array],*insert=[NSMutableArray array];for(auto row:plan.reloadRows)[reload addObject:[NSIndexPath indexPathForRow:row inSection:0]];for(auto row=plan.oldRows;row<plan.newRows;++row)[insert addObject:[NSIndexPath indexPathForRow:row inSection:0]];
   if(reload.count||insert.count)[UIView performWithoutAnimation:^{[self->_table beginUpdates];if(reload.count)[self->_table reloadRowsAtIndexPaths:reload withRowAnimation:UITableViewRowAnimationNone];if(insert.count)[self->_table insertRowsAtIndexPaths:insert withRowAnimation:UITableViewRowAnimationNone];[self->_table endUpdates];}];
@@ -1716,7 +1858,8 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
   if([view peopleRows]||[view musicRows]||!view->_records.count)return;
   const NSUInteger columns=[view workColumns];
   NSIndexPath *first=view->_table.indexPathsForVisibleRows.firstObject;NSUInteger row=first?(NSUInteger)first.row*columns:0,center=MIN(row,view->_records.count-1);
-  const BOOL reordered=view->_libraryQuery.length>0||view->_searchSort!=DGSearchRelevance||view->_searchTab==DGSearchVideos||view->_searchTab==DGSearchPhotos;
+    const BOOL reordered=view->_libraryQuery.length>0||
+        (view->_searchFlow.showingResults()&&(view->_searchSort!=DGSearchRelevance||view->_searchTab==DGSearchVideos||view->_searchTab==DGSearchPhotos));
   if(reordered&&row<view->_displayRecords.count){[view updateListIndex];auto found=view->_listIndex.find(String(view->_displayRecords[row][@"id"]));if(found)center=*found;}
   NSMutableIndexSet *pins=[NSMutableIndexSet indexSet];
   for(NSIndexPath *path in view->_table.indexPathsForVisibleRows)for(NSUInteger offset=0;offset<columns;++offset){NSUInteger index=path.row*columns+offset;if(index>=view->_displayRecords.count)continue;if(reordered){auto found=view->_listIndex.find(String(view->_displayRecords[index][@"id"]));if(found)[pins addIndex:*found];}else [pins addIndex:index];}
@@ -1739,7 +1882,6 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  if(scrollView==_table&&!decelerate){[self updateSearchCollapse];[self scheduleGalleryBadgeScan];[self scheduleHistoryWindow];}
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
- if(_mode==DGExploreSearch&&!_searchFlow.showingResults())return 0;
  const NSUInteger columns=_displayPeople||_displayMusic?1:[self workColumns];
  return (_displayRecords.count+columns-1)/columns;
 }
@@ -1762,6 +1904,14 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  if(self.navigationController&&self.navigationController.topViewController!=self)return;
  DGDiagnosticMemory(@"explore.open_work");[_librarySearch resignFirstResponder];DGMusicStop();
  NSDictionary *selected=works[index];
+ if(_mode==DGExploreSearch&&!_searchFlow.showingResults()){
+  if(!DGContentAllowed(ReadWorkSummary(selected))){[self resumeDiscovery];return;}
+  NSMutableArray *unseen=[NSMutableArray arrayWithCapacity:works.count];
+  for(NSDictionary *record in works)if(DGContentAllowed(ReadWorkSummary(record)))[unseen addObject:record];
+  index=[unseen indexOfObjectIdenticalTo:selected];
+  if(index==NSNotFound)return;
+  works=unseen;
+ }
  NSDictionary *cached=DGHistoryPhotoCount(selected)?DGCachedGallerySources(DGValue(selected[@"id"])):nil;
  NSDictionary *ready=cached?DGMergeGalleryMotion(selected,cached):selected;
  if(ready!=selected){NSMutableArray *updated=[works mutableCopy];updated[index]=ready;works=updated;}
@@ -1837,8 +1987,10 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  [self scheduleHistoryWindow];
  if(_restoreListPosition||_aligningReturnSource||_pageQueued||self.navigationController.topViewController!=self)return;NSInteger scale=_displayPeople||_displayMusic?1:[self workColumns];
  if(_mode==DGExploreMusic){NSUInteger first=indexPath.row*3;for(NSUInteger i=first;i<MIN(first+3,(_displayRecords?:@[]).count);i++)[self resolveWorkAtIndex:i];}
- if(_failed||!_page.hasMore()||_loading||(indexPath.row+4)*scale<(NSInteger)_displayRecords.count)return;
- _pageQueued=YES;NSUInteger generation=_generation;__weak DGExplore *weak=self;dispatch_async(dispatch_get_main_queue(),^{DGExplore *self=weak;if(!self)return;self->_pageQueued=NO;if(generation!=self->_generation||self.navigationController.topViewController!=self||self.navigationController.transitionCoordinator||(self->_mode==DGExploreSearch&&!self->_searchFlow.showingResults()))return;[self loadPage];});
+ const BOOL discovery=_mode==DGExploreSearch&&!_searchFlow.showingResults();
+ const BOOL more=discovery?_moreDiscovery:_page.hasMore();
+ if(_failed||!more||_loading||(indexPath.row+4)*scale<(NSInteger)_displayRecords.count)return;
+ _pageQueued=YES;NSUInteger generation=_generation;__weak DGExplore *weak=self;dispatch_async(dispatch_get_main_queue(),^{DGExplore *self=weak;if(!self)return;self->_pageQueued=NO;if(generation!=self->_generation||self.navigationController.topViewController!=self||self.navigationController.transitionCoordinator)return;[self loadPage];});
 }
 
 @end

@@ -36,15 +36,15 @@ private:
 enum class SearchBack { input,close };
 class SearchFlow {
 public:
-    bool firstAppearance(bool restored) noexcept;
     void input() noexcept{results_=false;expansionAt_.reset();}
     void results() noexcept{results_=true;expansionAt_.reset();}
     bool showingResults() const noexcept{return results_;}
     void expandSearch(double distanceFromTop) noexcept;
+    void endExpansion() noexcept{expansionAt_.reset();}
     double collapseProgress(double distanceFromTop) noexcept;
     SearchBack back() noexcept;
 private:
-    bool appeared_=false,results_=false;
+    bool results_=false;
     std::optional<double> expansionAt_;
 };
 bool keepGalleryAwake(bool appActive,bool visible,bool gallery,bool inactive) noexcept;

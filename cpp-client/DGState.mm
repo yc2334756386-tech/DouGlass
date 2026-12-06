@@ -6,6 +6,7 @@ namespace {
 NSString *Scope=@"anonymous";
 douglass::SeenWorks Seen;
 BOOL Loaded=NO,Dirty=NO,WritePending=NO;
+NSUInteger SeenRevision=0;
 douglass::RecommendationPolicy Interests;
 BOOL InterestsLoaded=NO,InterestsDirty=NO;
 NSString *SeenKey(){return [@"douglass.seen." stringByAppendingString:Scope];}
@@ -86,11 +87,13 @@ void DGSeenScope(NSString *uid){
  NSString *scope=uid.length?uid:@"anonymous";
  if([scope isEqualToString:Scope])return;
  DGFlushSeen();Scope=scope.copy;Loaded=NO;InterestsLoaded=NO;Interests.clear();
+ ++SeenRevision;
  [NSUserDefaults.standardUserDefaults setObject:Scope forKey:@"douglass.feed.scope"];
  DGCacheSetScope(Scope);ReadSeen();
 }
 void DGRestoreFeedScope(void){DGSeenScope([NSUserDefaults.standardUserDefaults stringForKey:@"douglass.feed.scope"]?:@"");DGCacheSetScope(Scope);}
 BOOL DGIsSeenWork(const Work &work){ReadSeen();return Seen.contains(work);}
+NSUInteger DGSeenRevision(void){return SeenRevision;}
 BOOL DGContentAllowed(const Work &work){
  NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
  if([prefs boolForKey:@"douglass.filter.ads"]&&work.isAd)return NO;
@@ -100,7 +103,7 @@ BOOL DGContentAllowed(const Work &work){
 void DGRecordViewed(const Work &work){
  if(work.id.empty())return;
  ReadSeen();
- if(Seen.mark(work))Dirty=YES;
+ if(Seen.mark(work)){Dirty=YES;++SeenRevision;}
  DGCacheConsume(Text(work.id));
  FlushSoon();
 }
