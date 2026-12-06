@@ -36,12 +36,14 @@ enum class SearchBack { input,close };
 class SearchFlow {
 public:
     bool firstAppearance(bool restored) noexcept;
-    void input() noexcept{results_=false;}
-    void results() noexcept{results_=true;}
+    void input() noexcept{results_=compact_=false;}
+    void results() noexcept{results_=true;compact_=false;}
     bool showingResults() const noexcept{return results_;}
+    bool compact() const noexcept{return compact_;}
+    bool updateCompact(double distanceFromTop) noexcept;
     SearchBack back() noexcept;
 private:
-    bool appeared_=false,results_=false;
+    bool appeared_=false,results_=false,compact_=false;
 };
 bool keepGalleryAwake(bool appActive,bool visible,bool gallery,bool inactive) noexcept;
 class ReadingPosition {

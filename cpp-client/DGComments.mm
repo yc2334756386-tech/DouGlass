@@ -460,7 +460,7 @@ static UIColor *DGReplyLinkColor(void) {
     if(_lineAbove||_lineBelow){
         const CGFloat center=80;
         if(!_threadPath){
-            _threadPath=[CAShapeLayer layer];_threadPath.lineWidth=1.5;
+            _threadPath=[CAShapeLayer layer];_threadPath.lineWidth=2.25;
             _threadPath.fillColor=nil;_threadPath.lineCap=kCALineCapRound;
             [self.contentView.layer insertSublayer:_threadPath atIndex:0];
         }

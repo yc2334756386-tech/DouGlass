@@ -85,8 +85,18 @@ std::size_t GalleryScrubber::indexAt(double x) const noexcept{
 bool SearchFlow::firstAppearance(bool restored) noexcept{
     const bool focus=!appeared_&&!restored;appeared_=true;return focus;
 }
+bool SearchFlow::updateCompact(double distanceFromTop) noexcept{
+    if(!results_||!std::isfinite(distanceFromTop))return false;
+    // Leave room between thresholds to absorb rubber-banding or small row updates.
+    const bool compact=compact_?distanceFromTop>18:distanceFromTop>=56;
+    if(compact==compact_)return false;
+    compact_=compact;
+    return true;
+}
 SearchBack SearchFlow::back() noexcept{
-    if(results_){results_=false;return SearchBack::input;}return SearchBack::close;
+    if(!results_)return SearchBack::close;
+    input();
+    return SearchBack::input;
 }
 bool keepGalleryAwake(bool appActive,bool visible,bool gallery,bool inactive) noexcept{
     return appActive&&visible&&gallery&&!inactive;

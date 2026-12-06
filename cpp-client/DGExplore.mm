@@ -309,14 +309,24 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
     button.accessibilityLabel=label;
     return button;
 }
+@interface DGRelatedSearchScrollView : UIScrollView
+@end
+@implementation DGRelatedSearchScrollView
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view {
+    return [view isKindOfClass:UIButton.class]||[super touchesShouldCancelInContentView:view];
+}
+@end
+
 @interface DGSearchHeader : UIView
 @property(nonatomic,strong,readonly) UITextField *field;
-@property(nonatomic,strong,readonly) UIButton *back, *submit, *sort;
+@property(nonatomic,strong,readonly) UIButton *back, *submit, *sort, *compactSearch;
 @property(nonatomic,copy) void (^pickTab)(DGSearchTab);
 @property(nonatomic,copy) void (^pickSuggestion)(NSString *);
 @property(nonatomic) DGSearchTab tab;
 @property(nonatomic) BOOL results;
+@property(nonatomic) UIEdgeInsets chromeInsets;
 - (void)setSuggestions:(NSArray<NSString *> *)words;
+- (void)setCompact:(BOOL)compact animated:(BOOL)animated;
 - (CGFloat)height;
 @end
 @implementation DGSearchHeader {
@@ -326,6 +336,8 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
     UIScrollView *_suggestions;
     NSArray<UIButton *> *_chips;
     UIVisualEffectView *_legacyBackdrop;
+    CGFloat _suggestionsWidth;
+    BOOL _compact;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if((self=[super initWithFrame:frame])){
@@ -338,7 +350,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
         }
         _back=DGSearchIcon(@"chevron.left",@"返回");
         [self addSubview:_back];
-        _bar=Glass(20);
+        _bar=Glass(22);
         [self addSubview:_bar];
         _field=[UITextField new];
         _field.clearButtonMode=UITextFieldViewModeAlways;
@@ -355,6 +367,12 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
         _divider=[UIView new];
         _divider.backgroundColor=[DGSearchInk() colorWithAlphaComponent:.14];
         [_bar.contentView addSubview:_divider];
+        _compactSearch=DGSearchIcon(@"magnifyingglass",@"展开搜索");
+        _compactSearch.alpha=0;
+        _compactSearch.userInteractionEnabled=NO;
+        _compactSearch.isAccessibilityElement=NO;
+        _compactSearch.accessibilityHint=@"编辑当前搜索词";
+        [_bar.contentView addSubview:_compactSearch];
         NSMutableArray *tabs=[NSMutableArray array];
         for(NSString *title in @[@"综合",@"用户",@"视频",@"图文"]){
             UIButton *button=DGSearchButton(title,16,UIFontWeightSemibold);
@@ -371,10 +389,13 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
         _sort=DGSearchIcon(@"line.3.horizontal.decrease",@"作品排序");
         _sort.showsMenuAsPrimaryAction=YES;
         [self addSubview:_sort];
-        _suggestions=[UIScrollView new];
+        _suggestions=[DGRelatedSearchScrollView new];
         _suggestions.showsHorizontalScrollIndicator=NO;
         _suggestions.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
-        _suggestions.delaysContentTouches=NO;
+        _suggestions.directionalLockEnabled=YES;
+        _suggestions.canCancelContentTouches=YES;
+        _suggestions.delaysContentTouches=YES;
+        _suggestions.scrollsToTop=NO;
         [self addSubview:_suggestions];
         [self setSuggestions:@[]];
         self.tab=DGSearchAll;
@@ -403,13 +424,21 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
     [self setNeedsLayout];
 }
 - (void)setSuggestions:(NSArray<NSString *> *)words {
+    const CGFloat height=44;
     for(UIView *view in _chips)[view removeFromSuperview];
     NSMutableArray *chips=[NSMutableArray array];
+    CGFloat x=16;
     for(NSString *word in [@[@"全部"] arrayByAddingObjectsFromArray:words]){
         UIButton *chip=DGSearchButton(word,14,UIFontWeightSemibold);
         chip.tag=chips.count;
-        chip.layer.cornerRadius=5;
-        chip.backgroundColor=[DGSearchInk() colorWithAlphaComponent:.06];
+        const CGFloat width=MIN(220,ceil([chip.titleLabel sizeThatFits:CGSizeMake(220,height)].width)+20);
+        chip.frame=CGRectMake(x,0,width,height);
+        x+=width+8;
+        UIView *background=[[UIView alloc]initWithFrame:CGRectMake(0,6,width,32)];
+        background.backgroundColor=[DGSearchInk() colorWithAlphaComponent:.07];
+        background.layer.cornerRadius=7;
+        background.userInteractionEnabled=NO;
+        [chip insertSubview:background atIndex:0];
         if(chip.tag) [chip setTitleColor:[DGSearchInk() colorWithAlphaComponent:.60] forState:UIControlStateNormal];
         chip.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
         [chip addTarget:self action:@selector(suggestionPressed:) forControlEvents:UIControlEventTouchUpInside];
@@ -417,34 +446,55 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
         [chips addObject:chip];
     }
     _chips=chips.copy;
+    _suggestionsWidth=x+8;
+    _suggestions.contentSize=CGSizeMake(_suggestionsWidth,height);
     _suggestions.contentOffset=CGPointZero;
     [self setNeedsLayout];
 }
-- (CGFloat)height { return self.results?137:58; }
+- (CGFloat)height { return self.results?142:56; }
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit=[super hitTest:point withEvent:event];
+    return hit==self?nil:hit;
+}
+- (void)setCompact:(BOOL)compact animated:(BOOL)animated {
+    if(_compact==compact)return;
+    _compact=compact;
+    for(UIControl *control in @[_field,_submit]){
+        control.userInteractionEnabled=!compact;
+        control.isAccessibilityElement=!compact;
+    }
+    _compactSearch.userInteractionEnabled=compact;
+    _compactSearch.isAccessibilityElement=compact;
+    void (^changes)(void)=^{
+        self->_compactSearch.alpha=compact?1:0;
+        self->_field.alpha=self->_submit.alpha=self->_divider.alpha=compact?0:1;
+        [self setNeedsLayout];
+        [self layoutIfNeeded];
+    };
+    if(animated&&self.window&&!UIAccessibilityIsReduceMotionEnabled()){
+        [UIView animateWithDuration:.25 delay:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:changes completion:nil];
+    }else [UIView performWithoutAnimation:changes];
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
-    const UIEdgeInsets safe=self.safeAreaInsets;
+    const UIEdgeInsets safe=self.chromeInsets;
     const CGFloat top=safe.top, left=safe.left;
     const CGFloat width=MAX(1,CGRectGetWidth(self.bounds)-left-safe.right);
     _legacyBackdrop.frame=self.bounds;
     _back.frame=CGRectMake(left,top,44,44);
-    _bar.frame=CGRectMake(left+48,top+2,MAX(1,width-64),40);
-    const CGFloat barWidth=_bar.bounds.size.width;
-    _field.frame=CGRectMake(10,0,MAX(1,barWidth-70),40);
-    _submit.frame=CGRectMake(barWidth-56,0,56,40);
-    _divider.frame=CGRectMake(barWidth-57,12,1,16);
+    const CGFloat fieldWidth=MAX(1,width-64);
+    const CGFloat barWidth=_compact?44:fieldWidth;
+    _bar.frame=CGRectMake(left+width-16-barWidth,top,barWidth,44);
+    _field.frame=CGRectMake(12,0,MAX(1,fieldWidth-74),44);
+    _submit.frame=CGRectMake(fieldWidth-56,0,56,44);
+    _divider.frame=CGRectMake(fieldWidth-57,14,1,16);
+    _compactSearch.frame=CGRectMake(barWidth-44,0,44,44);
     const CGFloat tabWidth=MAX(1,width-47)/_tabs.count;
     for(UIButton *button in _tabs)button.frame=CGRectMake(left+5+button.tag*tabWidth,top+51,tabWidth,38);
     _underline.frame=CGRectMake(CGRectGetMidX(_tabs[self.tab].frame)-5,top+87,10,3);
     _sort.frame=CGRectMake(left+width-44,top+48,44,44);
-    _suggestions.frame=CGRectMake(left,top+96,width,37);
-    CGFloat x=16;
-    for(UIButton *chip in _chips){
-        const CGFloat chipWidth=MIN(220,ceil([chip.titleLabel sizeThatFits:CGSizeMake(220,29)].width)+18);
-        chip.frame=CGRectMake(x,3,chipWidth,28);
-        x+=chipWidth+8;
-    }
-    _suggestions.contentSize=CGSizeMake(x+8,37);
+    _suggestions.frame=CGRectMake(left,top+94,width,44);
+    _suggestions.scrollEnabled=_suggestionsWidth>width;
 }
 - (void)tabPressed:(UIButton *)sender { if(self.pickTab)self.pickTab((DGSearchTab)sender.tag); }
 - (void)suggestionPressed:(UIButton *)sender { if(self.pickSuggestion)self.pickSuggestion(sender.tag?sender.currentTitle:nil); }
@@ -590,6 +640,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     UIButton *_webSearch,*_followUser,*_blockUser;UIViewController *_searchPage;
     DGSearchHeader *_searchHeader;
     UIScrollEdgeElementContainerInteraction *_searchEdge;
+    BOOL _layingOutSearchHeader,_searchHeaderReady;
     DGSearchCreatorCard *_creatorCard;
     DGSearchTab _searchTab;
     NSString *_searchRequestID,*_extrasQuery;
@@ -628,7 +679,8 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     if(_mode==DGExploreSearch){
         [_table registerClass:DGExploreGridRow.class forCellReuseIdentifier:@"searchWork"];
         _table.autoresizingMask=UIViewAutoresizingNone;
-        _table.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+        if(@available(iOS 26.0,*))_table.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentAlways;
+        else _table.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
     }
     [self.view addSubview:_table];
     [self setContentScrollView:_table forEdge:NSDirectionalRectEdgeTop];
@@ -650,7 +702,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(workRelationshipChanged:) name:@"DGRelationshipChanged" object:nil];
     if(self.resumeData){[self applyResumeData];}
     else if(_mode==DGExploreProfile)[self loadProfile];
-    else if(_mode==DGExploreSearch){_page.stop();_empty.text=@"搜索视频与图文作品";[_footer setTitle:@"输入关键词并搜索" forState:UIControlStateNormal];}
+    else if(_mode==DGExploreSearch){[self updateSearchPresentation];_page.stop();_empty.text=@"搜索视频与图文作品";[_footer setTitle:@"输入关键词并搜索" forState:UIControlStateNormal];}
     else if(_mode==DGExploreFollowing&&!self.sec.length)[self loadFollowingIdentity];
     else if(_mode==DGExploreMusic){[self seedKnownMusicWorks];[self updateMusicHeader];if([self.music[@"contextWork"]isKindOfClass:NSDictionary.class])[self resolveMusicIdentifier];else{[self loadMusicDetail];[self loadPage];}}
     else [self loadPage];
@@ -786,6 +838,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [_search addTarget:self action:@selector(searchTextChanged) forControlEvents:UIControlEventEditingChanged];
     [_searchHeader.back addTarget:self action:@selector(searchBack) forControlEvents:UIControlEventTouchUpInside];
     [_searchHeader.submit addTarget:self action:@selector(submitSearchField) forControlEvents:UIControlEventTouchUpInside];
+    [_searchHeader.compactSearch addTarget:self action:@selector(reopenSearchField) forControlEvents:UIControlEventTouchUpInside];
     __weak DGExplore *weak=self;
     _searchHeader.pickTab=^(DGSearchTab tab){[weak selectSearchTab:tab];};
     _searchHeader.pickSuggestion=^(NSString *word){
@@ -802,31 +855,45 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [self updateSearchSort];
 }
 - (void)layoutSearchHeader {
+    _layingOutSearchHeader=YES;
     const CGRect bounds=self.view.bounds;
-    const UIEdgeInsets safe=self.view.safeAreaInsets;
-    const CGFloat top=safe.top+[_searchHeader height];
-    _searchHeader.frame=CGRectMake(0,0,CGRectGetWidth(bounds),top);
-    CGFloat listTop=top;
-    if(@available(iOS 26.0,*))listTop=0;
-    _table.frame=CGRectMake(safe.left,listTop,MAX(0,CGRectGetWidth(bounds)-safe.left-safe.right),MAX(0,CGRectGetHeight(bounds)-listTop));
-    const CGFloat bottom=_keyboardTop>0?_keyboardTop:CGRectGetHeight(bounds);
-    _assist.frame=CGRectMake(safe.left,listTop,CGRectGetWidth(_table.frame),MAX(0,bottom-listTop));
+    UIEdgeInsets safe=self.view.safeAreaInsets;
+    CGFloat headerHeight=[_searchHeader height];
+    CGFloat listTop;
+    const CGFloat keyboardBottom=_keyboardTop>0?_keyboardTop:CGRectGetHeight(bounds);
     UIScrollView *assistList=_assist.scrollView;
     if(@available(iOS 26.0,*)){
+        // UIKit sizes the soft edge from the scroll view's safe area.
+        // Extend it slightly beyond the controls so the fade reaches the first row.
+        safe.top=MAX(0,safe.top-self.additionalSafeAreaInsets.top);
+        const CGFloat blurExtension=_searchFlow.showingResults()?18:12;
+        const UIEdgeInsets contentSafeArea=UIEdgeInsetsMake(headerHeight+blurExtension,0,0,0);
+        if(!UIEdgeInsetsEqualToEdgeInsets(self.additionalSafeAreaInsets,contentSafeArea))
+            self.additionalSafeAreaInsets=contentSafeArea;
+        listTop=0;
+        assistList.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentAlways;
         assistList.topEdgeEffect.style=UIScrollEdgeEffectStyle.softStyle;
         UIScrollView *visibleList=_assist.hidden?_table:assistList;
-        if(_searchEdge.scrollView!=visibleList)_searchEdge.scrollView=visibleList;
+        if(visibleList&&_searchEdge.scrollView!=visibleList){
+            _searchEdge.scrollView=visibleList;
+            [self setContentScrollView:visibleList forEdge:NSDirectionalRectEdgeTop];
+        }
+    }else{
+        listTop=safe.top+headerHeight;
+        _table.contentInset=UIEdgeInsetsMake(0,0,safe.bottom,0);
+        assistList.contentInset=UIEdgeInsetsMake(0,0,_keyboardTop>0?0:safe.bottom,0);
     }
-    const CGFloat topInset=top-listTop;
-    for(UIScrollView *list in @[_table,assistList]){
-        const UIEdgeInsets inset=UIEdgeInsetsMake(topInset,0,list==_table||!_keyboardTop?safe.bottom:0,0);
-        if(UIEdgeInsetsEqualToEdgeInsets(list.contentInset,inset))continue;
-        const CGFloat offset=list.contentOffset.y+list.contentInset.top-inset.top;
-        list.contentInset=inset;
-        list.verticalScrollIndicatorInsets=inset;
-        [list setContentOffset:CGPointMake(0,offset) animated:NO];
+    if(!UIEdgeInsetsEqualToEdgeInsets(_searchHeader.chromeInsets,safe)){
+        _searchHeader.chromeInsets=safe;
+        [_searchHeader setNeedsLayout];
     }
+    _searchHeader.frame=CGRectMake(0,0,CGRectGetWidth(bounds),safe.top+headerHeight);
+    const CGFloat listWidth=MAX(0,CGRectGetWidth(bounds)-safe.left-safe.right);
+    _table.frame=CGRectMake(safe.left,listTop,listWidth,MAX(0,CGRectGetHeight(bounds)-listTop));
+    _assist.frame=CGRectMake(safe.left,listTop,listWidth,MAX(0,keyboardBottom-listTop));
     [self layoutCreatorCard];
+    _searchHeaderReady=listWidth>0;
+    _layingOutSearchHeader=NO;
 }
 - (void)layoutCreatorCard {
     if(!_creatorCard||_table.tableHeaderView!=_creatorCard)return;
@@ -858,6 +925,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [self updateSearchSort];
     [self reloadList];
     [_table setContentOffset:CGPointMake(0,-_table.adjustedContentInset.top) animated:NO];
+    [self updateCompactSearchAnimated:YES];
     DGSaveNavigationResume(self.view.window);
 }
 - (void)loadSearchSuggestions {
@@ -948,9 +1016,14 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
         [_creatorCard showWorks:works];
     }
     if(_table.tableHeaderView!=_creatorCard){
+        // An asynchronous creator match should not pull the reader back to the top.
+        const CGPoint offset=_table.contentOffset;
+        const BOOL scrolledPastTop=offset.y+_table.adjustedContentInset.top>18;
         const CGFloat width=CGRectGetWidth(_table.bounds);
-        _creatorCard.frame=CGRectMake(0,0,width,[_creatorCard heightForWidth:width]);
+        const CGFloat height=[_creatorCard heightForWidth:width];
+        _creatorCard.frame=CGRectMake(0,0,width,height);
         _table.tableHeaderView=_creatorCard;
+        if(scrolledPastTop)[_table setContentOffset:CGPointMake(offset.x,offset.y+height) animated:NO];
     }
     _empty.text=@"";
     [self layoutCreatorCard];
@@ -1028,6 +1101,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
   if(found!=NSNotFound){NSUInteger row=([self peopleRows]||[self musicRows])?found:found/[self workColumns];offset=CGRectGetMinY([_table rectForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]])-[self.resumeData[@"anchorInset"]doubleValue];}
   CGFloat minimum=-_table.adjustedContentInset.top,maximum=MAX(minimum,_table.contentSize.height-_table.bounds.size.height+_table.adjustedContentInset.bottom);
   if(std::isfinite(offset))[_table setContentOffset:CGPointMake(0,MAX(minimum,MIN(maximum,offset))) animated:NO];
+    [self updateCompactSearchAnimated:NO];
  }
 }
 - (void)keyboardChanged:(NSNotification *)note{CGRect frame=[self.view convertRect:[note.userInfo[UIKeyboardFrameEndUserInfoKey]CGRectValue] fromView:nil];_keyboardTop=CGRectGetMinY(frame)>=self.view.bounds.size.height?0:MAX(0,CGRectGetMinY(frame));[self.view setNeedsLayout];[UIView animateWithDuration:.25 animations:^{[self.view layoutIfNeeded];}];}
@@ -1340,10 +1414,22 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [_assist keyword:textField.text];
 }
 - (void)searchTextChanged { [_assist keyword:_search.text]; }
+- (void)reopenSearchField {
+    if(!_searchFlow.showingResults())return;
+    [_searchHeader setCompact:NO animated:YES];
+    if(![_search becomeFirstResponder])[_searchHeader setCompact:_searchFlow.compact() animated:NO];
+}
+- (void)updateCompactSearchAnimated:(BOOL)animated {
+    if(!_searchHeaderReady||_layingOutSearchHeader||!_searchFlow.showingResults())return;
+    const CGFloat distance=_table.contentOffset.y+_table.adjustedContentInset.top;
+    if(_searchFlow.updateCompact(distance))[_searchHeader setCompact:_searchFlow.compact() animated:animated];
+}
 - (void)updateSearchPresentation {
     const BOOL results=_searchFlow.showingResults();
+    [_searchHeader setCompact:_searchFlow.compact() animated:NO];
     _searchHeader.results=results;
     _assist.hidden=results;
+    _table.hidden=!results;
     _table.scrollEnabled=results;
     [self updateSearchCreator];
     [self.view setNeedsLayout];
@@ -1387,6 +1473,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     _searchHeader.tab=tab;
     [self updateSearchSort];
     [_table setContentOffset:CGPointMake(0,-_table.adjustedContentInset.top) animated:NO];
+    [self updateCompactSearchAnimated:YES];
     if(wasPeople!=[self peopleRows]){
         _searchPage=nil;
         [self resetList];
@@ -1587,9 +1674,20 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
   view->_history.pinnedIndices=pins;[view->_history focusRecords:view->_records at:center revision:view->_generation];
  });
 }
-- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView{if(scrollView==_table){[self scheduleGalleryBadgeScan];[self scheduleHistoryWindow];}}
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    if(scrollView==_table&&(_table.dragging||_table.decelerating))[self updateCompactSearchAnimated:YES];
+}
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
+    if(scrollView!=_table)return;
+    [self updateCompactSearchAnimated:YES];
+    [self scheduleGalleryBadgeScan];
+    [self scheduleHistoryWindow];
+}
+- (void)scrollViewDidScrollToTop:(UIScrollView *)scrollView {
+    if(scrollView==_table)[self updateCompactSearchAnimated:YES];
+}
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate{
- if(scrollView==_table&&!decelerate){[self scheduleGalleryBadgeScan];[self scheduleHistoryWindow];}
+ if(scrollView==_table&&!decelerate){[self updateCompactSearchAnimated:YES];[self scheduleGalleryBadgeScan];[self scheduleHistoryWindow];}
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
  if(_mode==DGExploreSearch&&!_searchFlow.showingResults())return 0;
