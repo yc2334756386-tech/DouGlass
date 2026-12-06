@@ -671,7 +671,6 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     UIVisualEffectView *_musicControls;UITextField *_search;UIRefreshControl *_refresh;
     UIButton *_webSearch,*_followUser,*_blockUser;UIViewController *_searchPage;
     DGSearchHeader *_searchHeader;
-    UIScrollEdgeElementContainerInteraction *_searchEdge;
     BOOL _layingOutSearchHeader,_searchHeaderReady;
     UIView *_searchResultsHeader;
     UIButton *_dismissSearchAssist;
@@ -925,10 +924,10 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [_searchResultsHeader addSubview:_searchHeader.filters];
     [self.view addSubview:_searchHeader];
     if(@available(iOS 26.0,*)){
-        _searchEdge=[UIScrollEdgeElementContainerInteraction new];
-        _searchEdge.edge=UIRectEdgeTop;
-        _searchEdge.scrollView=_table;
-        [_searchHeader addInteraction:_searchEdge];
+        UIScrollEdgeElementContainerInteraction *edge=[UIScrollEdgeElementContainerInteraction new];
+        edge.edge=UIRectEdgeTop;
+        edge.scrollView=_table;
+        [_searchHeader addInteraction:edge];
     }
     [self updateSearchSort];
 }
@@ -1414,7 +1413,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     _discoveryAdmission=douglass::WorkAdmission{};
     [_records removeAllObjects];
     [_history reindex];
-    [_listIndex clear];
+    _listIndex.clear();
     _indexChanges.reset();
     [self changedListRecords];
     [_searchHistory keyword:@""];
