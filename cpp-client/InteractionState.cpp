@@ -90,7 +90,7 @@ void SearchFlow::expandSearch(double distanceFromTop) noexcept{
 }
 double SearchFlow::collapseProgress(double distanceFromTop) noexcept{
     if(!results_||!std::isfinite(distanceFromTop))return 0.;
-    constexpr double start=8.,travel=88.;
+    constexpr double start=32.,travel=184.;
     double distance=std::max(0.,distanceFromTop);
     if(expansionAt_){
         const double moved=std::abs(distance-*expansionAt_);

@@ -423,7 +423,7 @@ static UIColor *DGReplyLinkColor(void) {
     _threadPath.hidden=!above&&!below;
     const BOOL childReply=depth>0;
     if(childReply){
-        _leading.constant=104+(MIN(depth,3)-1)*12;
+        _leading.constant=120+(MIN(depth,3)-1)*12;
         _avatarWidth.constant=_avatarHeight.constant=22;
         _avatar.layer.cornerRadius=11;
     }
