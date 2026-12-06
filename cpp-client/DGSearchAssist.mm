@@ -3,6 +3,54 @@
 #include "SearchIndex.hpp"
 static NSString *const DGSearchHistoryKey=@"douglass.searchHistory.v1";
 static constexpr NSUInteger DGVisibleSearchSuggestions=7;
+
+@interface DGSearchHistoryCell : UITableViewCell
+@property(nonatomic,readonly) NSArray<UIButton *> *words;
+@property(nonatomic,readonly) NSArray<UIButton *> *removals;
+- (instancetype)initWithTarget:(id)target;
+@end
+
+@implementation DGSearchHistoryCell
+- (instancetype)initWithTarget:(id)target {
+ if((self=[super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"searchHistoryPair"])){
+  self.backgroundColor=UIColor.clearColor;
+  self.selectionStyle=UITableViewCellSelectionStyleNone;
+  NSMutableArray<UIButton *> *words=[NSMutableArray arrayWithCapacity:2],*removals=[NSMutableArray arrayWithCapacity:2];
+  for(NSUInteger index=0;index<2;++index){
+   UIButton *word=[UIButton buttonWithType:UIButtonTypeSystem];
+   word.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeading;
+   word.titleLabel.font=[UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+   word.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+   word.tintColor=UIColor.labelColor;
+   [word addTarget:target action:@selector(selectWord:) forControlEvents:UIControlEventTouchUpInside];
+   [self.contentView addSubview:word];
+   [words addObject:word];
+   UIButton *remove=[UIButton buttonWithType:UIButtonTypeSystem];
+   [remove setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:
+       [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightMedium]] forState:UIControlStateNormal];
+   remove.tintColor=UIColor.secondaryLabelColor;
+   [remove addTarget:target action:@selector(deleteWord:) forControlEvents:UIControlEventTouchUpInside];
+   [self.contentView addSubview:remove];
+   [removals addObject:remove];
+  }
+  _words=words.copy;
+  _removals=removals.copy;
+ }
+ return self;
+}
+- (void)layoutSubviews {
+ [super layoutSubviews];
+ const CGFloat height=CGRectGetHeight(self.contentView.bounds);
+ const CGFloat columnWidth=MAX(0,(CGRectGetWidth(self.contentView.bounds)-40)/2);
+ for(NSUInteger index=0;index<2;++index){
+  const CGFloat x=20+index*columnWidth;
+  const CGFloat wordWidth=MAX(0,columnWidth-44);
+  _words[index].frame=CGRectMake(x,0,wordWidth,height);
+  _removals[index].frame=CGRectMake(x+wordWidth,0,MIN(44,columnWidth),height);
+ }
+}
+@end
+
 @interface DGSearchAssist()<UITableViewDataSource,UITableViewDelegate>
 @end
 @implementation DGSearchAssist{
@@ -57,7 +105,8 @@ static constexpr NSUInteger DGVisibleSearchSuggestions=7;
  }];
 }
 - (void)layoutSubviews{[super layoutSubviews];_glass.frame=self.bounds;_table.frame=_glass.bounds;_header.frame=CGRectMake(0,0,self.bounds.size.width,42);_title.frame=CGRectMake(20,6,self.bounds.size.width-130,30);_clear.frame=CGRectMake(self.bounds.size.width-102,3,86,36);}
-- (CGFloat)preferredHeight{return 42+MAX((NSUInteger)1,_words.count)*_table.rowHeight;}
+- (BOOL)usesHistoryGrid{return self.twoColumnHistory&&!_keyword.length;}
+- (CGFloat)preferredHeight{return 42+MAX((NSInteger)1,[self tableView:_table numberOfRowsInSection:0])*_table.rowHeight;}
 - (NSArray<NSString *> *)history{NSMutableArray *valid=[NSMutableArray array];for(id word in Array([NSUserDefaults.standardUserDefaults objectForKey:DGSearchHistoryKey]))if([word isKindOfClass:NSString.class]&&[word length])[valid addObject:word];return valid;}
 - (void)editHistory:(NSString *)keyword remove:(BOOL)remove {
  if(!keyword.length)return;
@@ -75,6 +124,7 @@ static constexpr NSUInteger DGVisibleSearchSuggestions=7;
  [self editHistory:word remove:YES];[self keyword:@""];if(self.onHistoryChanged)self.onHistoryChanged();
 }
 - (void)deleteWord:(UIButton *)button{if(button.tag>=0&&button.tag<(NSInteger)_words.count)[self deleteHistoryWord:_words[button.tag]];}
+- (void)selectWord:(UIButton *)button{if(button.tag>=0&&button.tag<(NSInteger)_words.count&&self.selected)self.selected(_words[button.tag]);}
 - (void)keyword:(NSString *)keyword{
  _keyword=[keyword stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]?:@"";
  NSUInteger generation=++_generation;_title.text=_keyword.length?@"猜您想搜":@"搜索历史";
@@ -82,6 +132,8 @@ static constexpr NSUInteger DGVisibleSearchSuggestions=7;
  if(!_keyword.length&&self.historyLimit&&_words.count>self.historyLimit)
   _words=[_words subarrayWithRange:NSMakeRange(0,self.historyLimit)];
  _clear.hidden=_keyword.length>0||!_words.count;
+ _table.separatorStyle=[self usesHistoryGrid]?UITableViewCellSeparatorStyleNone:UITableViewCellSeparatorStyleSingleLine;
+ _table.scrollEnabled=![self usesHistoryGrid];
  _empty.text=_words.count?@"":_keyword.length?@"正在读取联想词…":@"还没有搜索历史";
  [_table reloadData];[_table setContentOffset:CGPointZero animated:NO];
  if(!_keyword.length)return;
@@ -100,14 +152,30 @@ static constexpr NSUInteger DGVisibleSearchSuggestions=7;
  for(std::size_t index=0;index<count;++index)[words addObject:Text(suggestions[index])];
  _words=words.copy;_empty.text=words.count?@"":@"暂无联想，按搜索键提交当前关键词";[_table reloadData];
 }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section{return _words.count;}
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
+ return [self usesHistoryGrid]?(_words.count+1)/2:_words.count;
+}
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path{
+ if([self usesHistoryGrid]){
+  DGSearchHistoryCell *cell=[table dequeueReusableCellWithIdentifier:@"searchHistoryPair"];
+  if(!cell)cell=[[DGSearchHistoryCell alloc]initWithTarget:self];
+  for(NSUInteger column=0;column<2;++column){
+   const NSUInteger index=2*(NSUInteger)path.row+column;
+   UIButton *word=cell.words[column],*remove=cell.removals[column];
+   word.hidden=remove.hidden=index>=_words.count;
+   if(index>=_words.count)continue;
+   word.tag=remove.tag=index;
+   [word setTitle:_words[index] forState:UIControlStateNormal];
+   remove.accessibilityLabel=[@"删除搜索历史：" stringByAppendingString:_words[index]];
+  }
+  return cell;
+ }
  UITableViewCell *cell=[table dequeueReusableCellWithIdentifier:@"searchWord"];if(!cell)cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"searchWord"];cell.backgroundColor=UIColor.clearColor;cell.textLabel.font=[UIFont systemFontOfSize:16];cell.imageView.image=[UIImage systemImageNamed:_keyword.length?@"magnifyingglass":@"clock"];cell.imageView.tintColor=UIColor.tertiaryLabelColor;NSString *word=path.row>=0&&path.row<(NSInteger)_words.count?_words[path.row]:@"";NSMutableAttributedString *text=[[NSMutableAttributedString alloc]initWithString:word attributes:@{NSForegroundColorAttributeName:UIColor.labelColor}];if(_keyword.length){NSRange range=[word rangeOfString:_keyword options:NSCaseInsensitiveSearch];if(range.location!=NSNotFound)[text addAttribute:NSForegroundColorAttributeName value:UIColor.systemPinkColor range:range];}cell.textLabel.attributedText=text;UIButton *accessory=Symbol(_keyword.length?@"arrow.up.left":@"xmark",self,_keyword.length?@selector(fillWord:):@selector(deleteWord:));accessory.tintColor=UIColor.tertiaryLabelColor;accessory.tag=path.row;accessory.frame=CGRectMake(0,0,40,44);accessory.accessibilityLabel=_keyword.length?@"填入搜索框":[@"删除搜索历史：" stringByAppendingString:word];cell.accessoryView=accessory;return cell;
 }
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)table trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)path{
- if(_keyword.length||path.row>=(NSInteger)_words.count)return nil;NSString *word=_words[path.row];__weak DGSearchAssist *weak=self;
+ if(_keyword.length||[self usesHistoryGrid]||path.row>=(NSInteger)_words.count)return nil;NSString *word=_words[path.row];__weak DGSearchAssist *weak=self;
  UIContextualAction *remove=[UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:@"删除" handler:^(UIContextualAction *action,UIView *source,void(^done)(BOOL)){[weak deleteHistoryWord:word];done(YES);}];return [UISwipeActionsConfiguration configurationWithActions:@[remove]];
 }
 - (void)fillWord:(UIButton *)button{if(button.tag>=0&&button.tag<(NSInteger)_words.count&&self.fill)self.fill(_words[button.tag]);}
-- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path{[table deselectRowAtIndexPath:path animated:YES];if(path.row>=0&&path.row<(NSInteger)_words.count&&self.selected)self.selected(_words[path.row]);}
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path{[table deselectRowAtIndexPath:path animated:YES];if(![self usesHistoryGrid]&&path.row>=0&&path.row<(NSInteger)_words.count&&self.selected)self.selected(_words[path.row]);}
 @end

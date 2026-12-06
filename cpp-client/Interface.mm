@@ -75,6 +75,7 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
     CFTimeInterval _checkpointSavedAt,_checkpointAttemptAt,_lastBecameActive;
     std::vector<Work> _beforeProfileViews;
     NSUInteger _checkedSeenRevision;
+    NSTimer *_discoveryPrefetchTimer;
     void (^_deferredFeedUpdate)(void);
     NSMutableSet<NSString *> *_detailRequested;
     NSMutableDictionary<NSString *,NSDictionary *> *_resolvedDetails;
@@ -189,9 +190,9 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(workStateChanged:) name:@"DouGlassWorkStateChanged" object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(relationshipChanged:) name:@"DGRelationshipChanged" object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(musicArtworkChanged:) name:@"DGMusicArtworkChanged" object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playbackPreferencesChanged) name:@"DGPlaybackQualityChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(filtersChanged) name:@"DGFiltersChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(accountChanged:) name:@"DGAccountChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(resume) name:@"DGMusicStateChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(verificationCompleted:) name:@"DGVerificationCompleted" object:nil];if(_staticFeed)[self updateEmpty:nil];else{[self restoreInterruptedPlayback];[self startWithCachedRecommendation];[self loadFeed:YES];[self loadProfile];}
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playbackPreferencesChanged) name:@"DGPlaybackQualityChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(filtersChanged) name:@"DGFiltersChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(accountChanged:) name:@"DGAccountChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(resume) name:@"DGMusicStateChanged" object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(verificationCompleted:) name:@"DGVerificationCompleted" object:nil];if(_staticFeed)[self updateEmpty:nil];else{[self restoreInterruptedPlayback];[self startWithCachedRecommendation];[self loadFeed:YES];[self loadProfile];[self scheduleDiscoveryPrefetch];}
 }
-- (void)dealloc{DGEndAnimationPriority(_pagingPriority);[_pagingClock invalidate];[NSNotificationCenter.defaultCenter removeObserver:self];}
+- (void)dealloc{DGEndAnimationPriority(_pagingPriority);[_pagingClock invalidate];[_discoveryPrefetchTimer invalidate];[NSNotificationCenter.defaultCenter removeObserver:self];}
 - (UIStatusBarStyle)preferredStatusBarStyle{
  if(!_showingMessages||self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark)return UIStatusBarStyleLightContent;
  return UIStatusBarStyleDarkContent;
@@ -310,6 +311,8 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
 }
 - (void)willResignActive {
  _inactive=YES;++_warmGeneration;DGSuspendPrerolls();
+ [_discoveryPrefetchTimer invalidate];
+ _discoveryPrefetchTimer=nil;
  if(_ownsBridge){DGSetEmbeddedMessagesActive(_messageChannel,self.view,NO);DGDiagnosticMemory(@"app.inactive");[self savePlaybackCheckpoint];DGCacheCancelPrefetch();DGRefreshRateSuspend();DGFlushSeen();}
  for(DGFeedCell *cell in _collection.visibleCells)[cell suspendForegroundWork];
 }
@@ -344,7 +347,18 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  if(_ownsBridge)DGDiagnosticMemory(@"app.foreground");
  for(DGFeedCell *cell in _collection.visibleCells)[cell leaveBackground];
  [self activate];
- if(_ownsBridge){if(!_profile||CACurrentMediaTime()-_profileCheckedAt>120)[self loadProfile];[self updateMessageSync];}
+ if(_ownsBridge){if(!_profile||CACurrentMediaTime()-_profileCheckedAt>120)[self loadProfile];[self updateMessageSync];[self scheduleDiscoveryPrefetch];}
+}
+- (void)scheduleDiscoveryPrefetch {
+ if(!_ownsBridge||_discoveryPrefetchTimer||_inactive||!_foreground)return;
+ __weak DGFeed *weak=self;
+ _discoveryPrefetchTimer=[NSTimer timerWithTimeInterval:30 repeats:YES block:^(NSTimer *timer){
+  DGFeed *feed=weak;
+  if(!feed||feed->_inactive||feed->_pagingMotion||feed->_loading||DGAnimationPriorityActive())return;
+  DGPrefetchDiscoveryRecommendations(feed->_bridge);
+ }];
+ _discoveryPrefetchTimer.fireDate=[NSDate dateWithTimeIntervalSinceNow:12];
+ [NSRunLoop.mainRunLoop addTimer:_discoveryPrefetchTimer forMode:NSDefaultRunLoopMode];
 }
 - (void)resume{dispatch_async(dispatch_get_main_queue(),^{[self activate];});}
 - (void)workStateChanged:(NSNotification *)notification {
@@ -593,7 +607,10 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
    if(added)self->_tailRecoveryAttempts=0;
   if(reset){[self->_records removeAllObjects];self->_current=0;}
   [self->_records addObjectsFromArray:fresh];
-  if([self->_operation isEqualToString:@"feed"])DGCacheIngest(fresh);
+  if([self->_operation isEqualToString:@"feed"]){
+   DGCacheIngest(fresh);
+   DGSeedDiscoveryRecommendations(fresh);
+  }
   self->_feed.more=self->_pagination.accept(String(result[@"cursor"]),added,self->_feed.more);
   if(reset){[self->_collection reloadData];[self->_collection setContentOffset:CGPointZero animated:NO];}
   else if(added){NSMutableArray *paths=[NSMutableArray array];for(NSUInteger i=before;i<before+added;i++)[paths addObject:[NSIndexPath indexPathForItem:i inSection:0]];[self->_collection insertItemsAtIndexPaths:paths];}

@@ -1,5 +1,6 @@
 #import "DGFeedCache.h"
 #include "RecommendationPolicy.hpp"
+#include "ChannelState.hpp"
 #include <numeric>
 
 namespace {
@@ -9,6 +10,13 @@ BOOL Loaded=NO,Dirty=NO,WritePending=NO;
 NSUInteger SeenRevision=0;
 douglass::RecommendationPolicy Interests;
 BOOL InterestsLoaded=NO,InterestsDirty=NO;
+NSArray<NSDictionary *> *DiscoveryRecords;
+douglass::FeedPagination DiscoveryPrefetchPage;
+CFTimeInterval NextDiscoveryPrefetch=0;
+CFTimeInterval LatestDiscoveryBatch=0;
+NSUInteger DiscoveryScopeRevision=0;
+BOOL DiscoveryPrefetchLoading=NO;
+constexpr NSUInteger discoveryLimit=32;
 NSString *SeenKey(){return [@"douglass.seen." stringByAppendingString:Scope];}
 NSString *InterestsKey(){return [@"douglass.recommendation." stringByAppendingString:Scope];}
 
@@ -88,6 +96,12 @@ void DGSeenScope(NSString *uid){
  if([scope isEqualToString:Scope])return;
  DGFlushSeen();Scope=scope.copy;Loaded=NO;InterestsLoaded=NO;Interests.clear();
  ++SeenRevision;
+ ++DiscoveryScopeRevision;
+ DiscoveryRecords=nil;
+ DiscoveryPrefetchPage.reset();
+ NextDiscoveryPrefetch=0;
+ LatestDiscoveryBatch=0;
+ DiscoveryPrefetchLoading=NO;
  [NSUserDefaults.standardUserDefaults setObject:Scope forKey:@"douglass.feed.scope"];
  DGCacheSetScope(Scope);ReadSeen();
 }
@@ -125,4 +139,53 @@ std::vector<std::size_t> DGRecommendationOrder(NSArray<NSDictionary *> *works){
  candidates.reserve(works.count);
  for(NSDictionary *record in works)candidates.push_back(WorkInterest(record));
  return Interests.order(candidates);
+}
+NSArray<NSDictionary *> *DGDiscoveryRecommendations(void){
+ NSMutableArray<NSDictionary *> *available=[NSMutableArray arrayWithCapacity:DiscoveryRecords.count];
+ for(NSDictionary *record in DiscoveryRecords){
+  const Work work=ReadWorkSummary(record);
+  if(!work.isLive&&DGContentAllowed(work))[available addObject:record];
+ }
+ return available;
+}
+void DGSeedDiscoveryRecommendations(NSArray<NSDictionary *> *records){
+ if(!records.count)return;
+ douglass::WorkAdmission admission;
+ NSMutableArray<NSDictionary *> *available=[NSMutableArray arrayWithCapacity:discoveryLimit];
+ BOOL admittedBatch=NO;
+ for(NSArray *source in @[records,DiscoveryRecords?:@[]]){
+  for(id record in source){
+   if(![record isKindOfClass:NSDictionary.class])continue;
+   const Work work=ReadWorkSummary(record);
+   if(work.isLive||!DGContentAllowed(work)||!admission.accept(work))continue;
+   [available addObject:record];
+   if(source==records)admittedBatch=YES;
+   if(available.count==discoveryLimit)break;
+  }
+  if(available.count==discoveryLimit)break;
+ }
+ DiscoveryRecords=available.copy;
+ if(admittedBatch)LatestDiscoveryBatch=CACurrentMediaTime();
+}
+void DGPrefetchDiscoveryRecommendations(DGBridge *bridge){
+ const CFTimeInterval now=CACurrentMediaTime();
+ if(!bridge||DiscoveryPrefetchLoading||now<NextDiscoveryPrefetch||
+    UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+ if(now-LatestDiscoveryBatch<180&&DGDiscoveryRecommendations().count>=12){
+  NextDiscoveryPrefetch=now+45;
+  return;
+ }
+ DiscoveryPrefetchLoading=YES;
+ NextDiscoveryPrefetch=now+75;
+ const NSUInteger revision=DiscoveryScopeRevision;
+ [bridge request:@"feed" parameters:@{@"refresh":@(DiscoveryPrefetchPage.nextRefresh()),
+    @"cursor":Text(DiscoveryPrefetchPage.cursor()),@"manual":@YES,@"_backgroundSearch":@YES}
+    completion:^(NSDictionary *result,NSString *error){
+  if(revision!=DiscoveryScopeRevision)return;
+  DiscoveryPrefetchLoading=NO;
+  if(error)return;
+  NSArray *records=Array(result[@"items"]);
+  DiscoveryPrefetchPage.accept(String(result[@"cursor"]),records.count,[result[@"more"] boolValue]);
+  DGSeedDiscoveryRecommendations(records);
+ }];
 }

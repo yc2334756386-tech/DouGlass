@@ -7,6 +7,9 @@ NSUInteger DGSeenRevision(void);
 void DGRecordViewed(const Work &work);
 void DGLearnRecommendation(NSDictionary *work, int strength);
 std::vector<std::size_t> DGRecommendationOrder(NSArray<NSDictionary *> *works);
+void DGSeedDiscoveryRecommendations(NSArray<NSDictionary *> *records);
+NSArray<NSDictionary *> *DGDiscoveryRecommendations(void);
+void DGPrefetchDiscoveryRecommendations(DGBridge *bridge);
 void DGFlushSeen(void);
 
 void DGCacheSetScope(NSString *scope);

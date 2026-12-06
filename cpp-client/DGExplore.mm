@@ -473,7 +473,14 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
     const BOOL reduceMotion=UIAccessibilityIsReduceMotionEnabled();
     if(reduceMotion)progress=progress>=.5?1:0;
     if(progress==0||progress==1)_compactEndpoint=progress==1;
-    if(_collapse==progress)return;
+    if(_collapse==progress){
+        if(!spring&&_spring.state==UIViewAnimatingStateActive){
+            [_spring stopAnimation:YES];
+            _spring=nil;
+            [UIView performWithoutAnimation:^{[self layoutSearchBar];}];
+        }
+        return;
+    }
     if(_spring.state==UIViewAnimatingStateActive)[_spring stopAnimation:YES];
     _spring=nil;
     _collapse=progress;
@@ -575,6 +582,7 @@ static UIButton *DGSearchIcon(NSString *symbol, NSString *label) {
         _follow.layer.cornerRadius=7;
         [_card addSubview:_follow];
         _carousel=[UIScrollView new];
+        _carousel.scrollsToTop=NO;
         _carousel.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
         _carousel.showsHorizontalScrollIndicator=NO;
         [_card addSubview:_carousel];
@@ -671,7 +679,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     UIVisualEffectView *_musicControls;UITextField *_search;UIRefreshControl *_refresh;
     UIButton *_webSearch,*_followUser,*_blockUser;UIViewController *_searchPage;
     DGSearchHeader *_searchHeader;
-    BOOL _layingOutSearchHeader,_searchHeaderReady;
+    BOOL _layingOutSearchHeader,_searchHeaderReady,_searchScrollingToTop;
     UIView *_searchResultsHeader;
     UIButton *_dismissSearchAssist;
     BOOL _editingSearch,_expandedSearchButton;
@@ -758,14 +766,15 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardChanged:) name:UIKeyboardWillChangeFrameNotification object:nil];
         _discoveryHeader=[UIView new];
         _searchHistory=[[DGSearchAssist alloc]initWithBridge:_bridge];
-        _searchHistory.historyLimit=3;
+        _searchHistory.twoColumnHistory=YES;
+        _searchHistory.historyLimit=6;
         [_searchHistory keyword:@""];
         [_searchHistory setPresented:YES];
         _searchHistory.selected=_assist.selected;
         _searchHistory.onHistoryChanged=^{[weak layoutSearchResultsHeader];};
         [_discoveryHeader addSubview:_searchHistory];
         _discoveryTitle=Label(17,UIFontWeightSemibold);
-        _discoveryTitle.text=@"推荐作品";
+        _discoveryTitle.text=@"猜您想看";
         [_discoveryHeader addSubview:_discoveryTitle];
     }
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateMusicPlayback) name:@"DGMusicStateChanged" object:nil];
@@ -1384,26 +1393,20 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
 }
 - (void)refresh {
     if(_mode==DGExploreProfile&&!_person){[self loadProfile];[_refresh endRefreshing];return;}
-    if(_mode==DGExploreSearch&&!_searchFlow.showingResults()){[self refreshDiscovery];return;}
+    if(_mode==DGExploreSearch&&!_searchFlow.showingResults()){[self refreshDiscoveryForced:YES];return;}
     if(_mode==DGExploreSearch)_extrasQuery=nil;
     [self resetList];
 }
 - (void)resumeDiscovery {
-    if(![_discoveryScope isEqualToString:DGCurrentFeedScope()]){[self refreshDiscovery];return;}
-    NSIndexSet *seen=[_records indexesOfObjectsPassingTest:^BOOL(NSDictionary *record,NSUInteger index,BOOL *stop){
-        return !DGContentAllowed(ReadWorkSummary(record));
-    }];
-    if(seen.count){
-        [_records removeObjectsAtIndexes:seen];
-        [_history reindex];
-        [self changedListRecords];
-        [self reloadList];
-        [self updateSearchCollapse];
+    if(![_discoveryScope isEqualToString:DGCurrentFeedScope()]){
+        [self refreshDiscoveryForced:NO];
+        return;
     }
     if(_records.count<8&&_moreDiscovery&&!_failed)[self loadDiscoveryPage];
 }
-- (void)refreshDiscovery {
+- (void)refreshDiscoveryForced:(BOOL)forced {
     ++_generation;
+    _searchScrollingToTop=NO;
     _loading=NO;
     _failed=NO;
     _moreDiscovery=YES;
@@ -1415,12 +1418,28 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [_history reindex];
     _listIndex.clear();
     _indexChanges.reset();
+    if(!forced){
+        NSArray<NSDictionary *> *cached=DGDiscoveryRecommendations();
+        for(auto index:DGRecommendationOrder(cached)){
+            NSDictionary *record=cached[index];
+            if(_discoveryAdmission.accept(ReadWorkSummary(record)))[_records addObject:record];
+        }
+    }
     [self changedListRecords];
     [_searchHistory keyword:@""];
     [self reloadList];
     [_table setContentOffset:CGPointMake(0,-_table.adjustedContentInset.top) animated:NO];
     [self updateSearchCollapse];
-    [self loadDiscoveryPage];
+    [self updateDiscoveryFooter];
+    if(_records.count<8)[self loadDiscoveryPage];
+}
+- (void)updateDiscoveryFooter {
+    [_pageSpinner stopAnimating];
+    [_refresh endRefreshing];
+    _empty.text=@"";
+    _footer.enabled=_moreDiscovery;
+    NSString *title=_failed?@"加载失败，轻点重试":_moreDiscovery?@"继续加载":@"暂时没有更多未看作品";
+    [_footer setTitle:title forState:UIControlStateNormal];
 }
 - (void)loadDiscoveryPage {
     if(_loading||!_moreDiscovery)return;
@@ -1441,7 +1460,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
         if(!self||generation!=self->_generation||self->_searchFlow.showingResults())return;
         self->_loading=NO;
         if(![self->_discoveryScope isEqualToString:DGCurrentFeedScope()]){
-            if(self.navigationController.topViewController==self)[self refreshDiscovery];
+            if(self.navigationController.topViewController==self)[self refreshDiscoveryForced:NO];
             return;
         }
         NSMutableArray<NSDictionary *> *candidates=[NSMutableArray array];
@@ -1456,6 +1475,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
         if(!error)self->_moreDiscovery=self->_discoveryPage.accept(String(result[@"cursor"]),candidates.count,[result[@"more"] boolValue]);
         self->_failed=error!=nil;
         if(candidates.count){
+            DGSeedDiscoveryRecommendations(candidates);
             [self appendedListRecordsFrom:before];
             [self reloadList];
         }
@@ -1464,11 +1484,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
             [self loadDiscoveryPage];
             return;
         }
-        [self->_pageSpinner stopAnimating];
-        [self->_refresh endRefreshing];
-        self->_footer.enabled=self->_moreDiscovery;
-        NSString *title=error?@"加载失败，轻点重试":self->_moreDiscovery?@"继续加载":@"暂时没有更多未看作品";
-        [self->_footer setTitle:title forState:UIControlStateNormal];
+        [self updateDiscoveryFooter];
     }];
 }
 - (void)resetList {
@@ -1591,7 +1607,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [self updateSearchPresentation];
 }
 - (void)updateSearchCollapse {
-    if(!_searchHeaderReady||_layingOutSearchHeader||_editingSearch||_expandedSearchButton)return;
+    if(!_searchHeaderReady||_layingOutSearchHeader||_editingSearch||_expandedSearchButton||_searchScrollingToTop)return;
     const CGFloat distance=_table.contentOffset.y+_table.adjustedContentInset.top;
     [_searchHeader trackCollapse:_searchFlow.collapseProgress(distance)];
 }
@@ -1629,7 +1645,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     _search.text=@"";
     [_refresh endRefreshing];
     [self updateSearchPresentation];
-    [self refreshDiscovery];
+    [self refreshDiscoveryForced:NO];
     DGSaveNavigationResume(self.view.window);
 }
 - (void)submitSearchField { [self submitSearch:_search.text]; }
@@ -1639,6 +1655,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     DGDiagnosticMemory(@"search.submit");
     _editingSearch=NO;
     _expandedSearchButton=NO;
+    _searchScrollingToTop=NO;
     _search.text=query;
     [_assist remember:query];
     [_search resignFirstResponder];
@@ -1874,8 +1891,21 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
     [self scheduleGalleryBadgeScan];
     [self scheduleHistoryWindow];
 }
+- (BOOL)scrollViewShouldScrollToTop:(UIScrollView *)scrollView {
+    if(scrollView!=_table||_mode!=DGExploreSearch)return YES;
+    if(_editingSearch||_expandedSearchButton)[self dismissSearchSuggestions];
+    _searchFlow.endExpansion();
+    _searchScrollingToTop=_table.contentOffset.y+_table.adjustedContentInset.top>1;
+    [_searchHeader setCollapse:0 spring:NO];
+    return YES;
+}
 - (void)scrollViewDidScrollToTop:(UIScrollView *)scrollView {
-    if(scrollView==_table)[self updateSearchCollapse];
+    if(scrollView!=_table)return;
+    _searchScrollingToTop=NO;
+    [self updateSearchCollapse];
+}
+- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
+    if(scrollView==_table)_searchScrollingToTop=NO;
 }
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate{
  if(scrollView==_table&&!decelerate){[self updateSearchCollapse];[self scheduleGalleryBadgeScan];[self scheduleHistoryWindow];}
@@ -1903,14 +1933,6 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  if(self.navigationController&&self.navigationController.topViewController!=self)return;
  DGDiagnosticMemory(@"explore.open_work");[_librarySearch resignFirstResponder];DGMusicStop();
  NSDictionary *selected=works[index];
- if(_mode==DGExploreSearch&&!_searchFlow.showingResults()){
-  if(!DGContentAllowed(ReadWorkSummary(selected))){[self resumeDiscovery];return;}
-  NSMutableArray *unseen=[NSMutableArray arrayWithCapacity:works.count];
-  for(NSDictionary *record in works)if(DGContentAllowed(ReadWorkSummary(record)))[unseen addObject:record];
-  index=[unseen indexOfObjectIdenticalTo:selected];
-  if(index==NSNotFound)return;
-  works=unseen;
- }
  NSDictionary *cached=DGHistoryPhotoCount(selected)?DGCachedGallerySources(DGValue(selected[@"id"])):nil;
  NSDictionary *ready=cached?DGMergeGalleryMotion(selected,cached):selected;
  if(ready!=selected){NSMutableArray *updated=[works mutableCopy];updated[index]=ready;works=updated;}
