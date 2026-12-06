@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -36,14 +37,15 @@ enum class SearchBack { input,close };
 class SearchFlow {
 public:
     bool firstAppearance(bool restored) noexcept;
-    void input() noexcept{results_=compact_=false;}
-    void results() noexcept{results_=true;compact_=false;}
+    void input() noexcept{results_=false;expansionAt_.reset();}
+    void results() noexcept{results_=true;expansionAt_.reset();}
     bool showingResults() const noexcept{return results_;}
-    bool compact() const noexcept{return compact_;}
-    bool updateCompact(double distanceFromTop) noexcept;
+    void expandSearch(double distanceFromTop) noexcept;
+    double collapseProgress(double distanceFromTop) noexcept;
     SearchBack back() noexcept;
 private:
-    bool appeared_=false,results_=false,compact_=false;
+    bool appeared_=false,results_=false;
+    std::optional<double> expansionAt_;
 };
 bool keepGalleryAwake(bool appActive,bool visible,bool gallery,bool inactive) noexcept;
 class ReadingPosition {

@@ -85,13 +85,20 @@ std::size_t GalleryScrubber::indexAt(double x) const noexcept{
 bool SearchFlow::firstAppearance(bool restored) noexcept{
     const bool focus=!appeared_&&!restored;appeared_=true;return focus;
 }
-bool SearchFlow::updateCompact(double distanceFromTop) noexcept{
-    if(!results_||!std::isfinite(distanceFromTop))return false;
-    // Leave room between thresholds to absorb rubber-banding or small row updates.
-    const bool compact=compact_?distanceFromTop>18:distanceFromTop>=56;
-    if(compact==compact_)return false;
-    compact_=compact;
-    return true;
+void SearchFlow::expandSearch(double distanceFromTop) noexcept{
+    if(results_&&std::isfinite(distanceFromTop))expansionAt_=std::max(0.,distanceFromTop);
+}
+double SearchFlow::collapseProgress(double distanceFromTop) noexcept{
+    if(!results_||!std::isfinite(distanceFromTop))return 0.;
+    constexpr double start=8.,travel=88.;
+    double distance=std::max(0.,distanceFromTop);
+    if(expansionAt_){
+        const double moved=std::abs(distance-*expansionAt_);
+        if(moved>=start+travel||distance<=start)expansionAt_.reset();
+        else distance=std::min(distance,moved);
+    }
+    const double progress=std::clamp((distance-start)/travel,0.,1.);
+    return progress*progress*(3.-2.*progress);
 }
 SearchBack SearchFlow::back() noexcept{
     if(!results_)return SearchBack::close;
