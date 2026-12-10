@@ -169,7 +169,7 @@ void DGSeedDiscoveryRecommendations(NSArray<NSDictionary *> *records){
 }
 void DGPrefetchDiscoveryRecommendations(DGBridge *bridge){
  const CFTimeInterval now=CACurrentMediaTime();
- if(!bridge||DiscoveryPrefetchLoading||now<NextDiscoveryPrefetch||
+ if(!bridge||DiscoveryPrefetchLoading||now<NextDiscoveryPrefetch||NSProcessInfo.processInfo.lowPowerModeEnabled||
     UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
  if(now-LatestDiscoveryBatch<180&&DGDiscoveryRecommendations().count>=12){
   NextDiscoveryPrefetch=now+45;

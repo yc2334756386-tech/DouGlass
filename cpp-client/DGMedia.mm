@@ -220,6 +220,11 @@ static DGPrepared *Obtain(const Work &work,bool exclusive=false){
 }
 void DGWarmWorks(const std::vector<Work>&works,NSInteger index){
  if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive||index<0||index>=(NSInteger)works.size())return;
+ if(NSProcessInfo.processInfo.lowPowerModeEnabled){
+  DGDeferPrerolls();
+  ReleaseResources(ResourcePolicy.trimIdle());
+  return;
+ }
  DGPrewarmAllowed=YES;
  std::vector<std::string> nearby;
  nearby.reserve(3);
@@ -280,6 +285,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  UIVisualEffectView *_speedBadge;
  UIImpactFeedbackGenerator *_boostFeedback;
  UIVisualEffectView *_rail,*_moreGlass,*_photoGlass,*_previewGlass;UIButton *_avatarButton,*_likeButton,*_commentButton,*_collectButton,*_fillButton,*_moreButton,*_musicButton;UIImageView *_previewImage;
+ UIVisualEffect *_playbackControlsEffect;
  UILongPressGestureRecognizer *_cleanShortcutHold,*_edgeHold,*_actionHold;
  UIAccessibilityCustomAction *_openMoreAccessibilityAction;
  AVPlayer *_player,*_musicPlayer;AVPlayerLayer *_playerLayer;DGPrepared *_prepared;AVPlayerItem *_observedItem;AVAssetImageGenerator *_generator,*_frameExport;id _loopToken,_musicLoopToken,_clock,_stallToken,_accessToken,_failureToken;DGTimeline *_slider;
@@ -896,6 +902,7 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
 }
 - (void)preparedVideoWarmed{if(self.window&&!_core.state().active&&!_core.state().backgroundMode&&!_core.state().appInactive)[self stagePreparedVideo];}
 - (void)prepareVisibleVideo {
+ if(NSProcessInfo.processInfo.lowPowerModeEnabled)return;
  if(_work.photo()&&!_core.state().active&&!_core.state().appInactive&&!_core.state().backgroundMode){
   NSString *motion=[self selectedMotionURL];
   if(motion.length)[_galleryMotion prepareURL:motion];
@@ -1145,11 +1152,12 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  const auto action=_core.changeRate([self playbackObservation],resumePaused,CACurrentMediaTime());
  if(action==douglass::RateAction::blocked)return;
  if(action==douglass::RateAction::unchanged){[_holdDiagnostics event:@"skipped" detail:@"reason=rate_already_set"];return;}
- if(action==douglass::RateAction::start||_player.timeControlStatus!=AVPlayerTimeControlStatusPlaying)[self playCurrentVideo];
+ if(action==douglass::RateAction::start)[self playCurrentVideo];
  else {
   DGDeferPrerolls();
-  [_holdDiagnostics commandRate:desired path:@"current_timebase"];
-  [_player setRate:(float)desired time:kCMTimeInvalid atHostTime:kCMTimeInvalid];
+  // Keep the current item, render layer and audio pitch processor attached.
+  [_holdDiagnostics commandRate:desired path:@"in_place"];
+  _player.rate=(float)desired;
   [_holdDiagnostics commandReturned];
  }
  if(resumePaused){
@@ -1387,7 +1395,23 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  _danmakuTimeline.clearEmitted();[_danmaku.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
  [self finishScrubAt:std::isfinite(duration)&&duration>0?_slider.value*duration:NAN];
 }
-- (void)settingsChanged {[self updateCleanShortcut];_fill=[NSUserDefaults.standardUserDefaults boolForKey:@"douglass.fillPortrait"];[self applyVideoGravity];[self configurePiP];[self setNeedsLayout];[self emojiReady];BOOL state=DGBackgroundAudioEnabled();if(_backgroundSoundState!=state){_backgroundSoundState=state;[UIView transitionWithView:_fillButton duration:.25 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{[self->_fillButton setImage:[UIImage systemImageNamed:state?@"headphones.circle.fill":@"headphones"] forState:UIControlStateNormal];} completion:nil];[UIView animateWithDuration:.12 animations:^{self->_fillButton.transform=CGAffineTransformMakeScale(1.15,1.15);} completion:^(BOOL done){[UIView animateWithDuration:.18 animations:^{self->_fillButton.transform=CGAffineTransformIdentity;}];}];}else [_fillButton setImage:[UIImage systemImageNamed:state?@"headphones.circle.fill":@"headphones"] forState:UIControlStateNormal];id enabled=[NSUserDefaults.standardUserDefaults objectForKey:@"douglass.danmaku"];_danmaku.hidden=_cleanScreen||(enabled&&![enabled boolValue]);if(_danmaku.hidden)[_danmaku.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];if(_core.state().active&&!_core.state().paused&&!_core.boost.active()){if(fabs(_player.rate-_core.state().rate)>.01&&_player.rate>0)_player.rate=_core.state().rate;if(fabs(_musicPlayer.rate-_core.state().rate)>.01&&_musicPlayer.rate>0)_musicPlayer.rate=_core.state().rate;}}
+- (void)settingsChanged {[self updatePlaybackControlsGlass];[self updateCleanShortcut];_fill=[NSUserDefaults.standardUserDefaults boolForKey:@"douglass.fillPortrait"];[self applyVideoGravity];[self configurePiP];[self setNeedsLayout];[self emojiReady];BOOL state=DGBackgroundAudioEnabled();if(_backgroundSoundState!=state){_backgroundSoundState=state;[UIView transitionWithView:_fillButton duration:.25 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{[self->_fillButton setImage:[UIImage systemImageNamed:state?@"headphones.circle.fill":@"headphones"] forState:UIControlStateNormal];} completion:nil];[UIView animateWithDuration:.12 animations:^{self->_fillButton.transform=CGAffineTransformMakeScale(1.15,1.15);} completion:^(BOOL done){[UIView animateWithDuration:.18 animations:^{self->_fillButton.transform=CGAffineTransformIdentity;}];}];}else [_fillButton setImage:[UIImage systemImageNamed:state?@"headphones.circle.fill":@"headphones"] forState:UIControlStateNormal];id enabled=[NSUserDefaults.standardUserDefaults objectForKey:@"douglass.danmaku"];_danmaku.hidden=_cleanScreen||(enabled&&![enabled boolValue]);if(_danmaku.hidden)[_danmaku.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];if(_core.state().active&&!_core.state().paused&&!_core.boost.active()){if(fabs(_player.rate-_core.state().rate)>.01&&_player.rate>0)_player.rate=_core.state().rate;if(fabs(_musicPlayer.rate-_core.state().rate)>.01&&_musicPlayer.rate>0)_musicPlayer.rate=_core.state().rate;}}
+- (void)updatePlaybackControlsGlass {
+    NSNumber *preference=[NSUserDefaults.standardUserDefaults objectForKey:DGPlaybackControlsGlassKey];
+    const BOOL enabled=!preference||preference.boolValue;
+    if(!_playbackControlsEffect)_playbackControlsEffect=_rail.effect;
+    for(UIVisualEffectView *surface in @[_rail,_moreGlass]){
+        if(enabled){
+            if(!surface.effect){
+                surface.effect=_playbackControlsEffect;
+                DGStyleGlass(surface,NO);
+            }
+        }else if(surface.effect){
+            surface.effect=nil;
+            DGUnstyleGlass(surface);
+        }
+    }
+}
 - (void)copyDanmaku:(UITapGestureRecognizer *)gesture{if(gesture.state!=UIGestureRecognizerStateRecognized)return;NSString *text=_tappedDanmaku;_tappedDanmaku=nil;if(text.length)DGConfirmTextCopy(self.presenter,text,@"复制这条弹幕？",@"弹幕已复制");}
 - (void)emojiReady{for(DGDanmakuLabel *label in _danmaku.subviews){DGRenderDanmaku(label,label.plain,label.emoticons);[label refreshAppearance];}[self syncDanmakuPlayback];}
 - (void)syncDanmakuPlayback{

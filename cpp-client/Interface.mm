@@ -26,6 +26,7 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
 - (instancetype)initWithRecords:(NSArray *)records selected:(NSInteger)selected bridge:(DGBridge *)bridge;
 - (void)prepareNoticeFocus:(NSString *)comment parent:(NSString *)parent;
 - (void)prepareResumeState:(NSDictionary *)state;
+- (void)setWorkPageLoader:(DGWorkPageLoader)loader;
 - (NSString *)currentWorkIdentifier;
 - (UIView *)workPreviewScene;
 - (void)animateCommentPanelFor:(NSTimeInterval)duration changes:(dispatch_block_t)changes completion:(dispatch_block_t)completion;
@@ -75,6 +76,8 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
     CFTimeInterval _checkpointSavedAt,_checkpointAttemptAt,_lastBecameActive;
     std::vector<Work> _beforeProfileViews;
     NSUInteger _checkedSeenRevision;
+    DGWorkPageLoader _workPageLoader;
+    CFTimeInterval _workPageRetryAt;
     NSTimer *_discoveryPrefetchTimer;
     void (^_deferredFeedUpdate)(void);
     NSMutableSet<NSString *> *_detailRequested;
@@ -870,8 +873,52 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
 }
 - (BOOL)advanceWork {
  if(_comments||_commentTransition||self.presentedViewController||_pagingMotion)return NO;
- NSInteger next=_current+1;if(next>=(NSInteger)_feed.works.size()){if(_feed.more&&!_failed)[self loadFeed:NO];else [self recoverRecommendationTail];return NO;}
+ NSInteger next=_current+1;if(next>=(NSInteger)_feed.works.size()){if(_staticFeed)[self loadNextWorkPage];else if(_feed.more&&!_failed)[self loadFeed:NO];else [self recoverRecommendationTail];return NO;}
  [self beginPaging];[_collection scrollToItemAtIndexPath:[NSIndexPath indexPathForItem:next inSection:0] atScrollPosition:UICollectionViewScrollPositionCenteredVertically animated:YES];return YES;
+}
+- (void)setWorkPageLoader:(DGWorkPageLoader)loader {
+ _workPageLoader=loader.copy;
+ _feed.more=loader!=nil;
+}
+- (void)loadNextWorkPage {
+ if(!_workPageLoader||!_feed.more||_loading||_inactive||!_foreground||
+    CACurrentMediaTime()<_workPageRetryAt)return;
+ _loading=YES;
+ __weak DGFeed *weak=self;
+ _workPageLoader(^(NSArray<NSDictionary *> *records,BOOL more){
+  DGFeed *feed=weak;
+  if(!feed)return;
+  feed->_loading=NO;
+  const NSUInteger first=feed->_feed.works.size();
+  std::vector<Work> works;
+  auto incoming=[NSMutableArray arrayWithCapacity:records.count];
+  auto identifiers=[NSMutableSet setWithCapacity:records.count];
+  for(NSDictionary *record in records){
+   Work work=ReadWorkSummary(record);
+   if(!work.playable()||feed->_feed.indexOf(work.id))continue;
+   NSString *identifier=Text(work.id);
+   if([identifiers containsObject:identifier])continue;
+   [identifiers addObject:identifier];
+   [incoming addObject:record];
+   works.push_back(std::move(work));
+  }
+  feed->_feed.append(std::move(works),more,false);
+  if(!incoming.count){
+   feed->_workPageRetryAt=CACurrentMediaTime()+2;
+   if(more)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+    DGFeed *player=weak;
+    if(player&&player->_visible&&!player->_pagingMotion&&
+       (NSInteger)player->_feed.works.size()-player->_current-1<=10)[player loadNextWorkPage];
+   });
+   return;
+  }
+  [feed->_records addObjectsFromArray:incoming];
+  NSMutableArray *paths=[NSMutableArray arrayWithCapacity:incoming.count];
+  for(NSUInteger index=first;index<feed->_feed.works.size();++index)
+   [paths addObject:[NSIndexPath indexPathForItem:index inSection:0]];
+  [feed->_collection insertItemsAtIndexPaths:paths];
+  if(feed->_visible&&!feed->_pagingMotion)[feed warmAfterSettling];
+ });
 }
 - (void)feedPanState:(UIPanGestureRecognizer *)gesture{
  if(gesture.state!=UIGestureRecognizerStateEnded&&gesture.state!=UIGestureRecognizerStateCancelled&&gesture.state!=UIGestureRecognizerStateFailed)return;
@@ -911,6 +958,8 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
    NSInteger ahead=(NSInteger)self->_records.count-self->_current-1;
    if(ahead<=6||(recommends&&DGCachePendingCount()<50&&ahead<58))[self loadFeed:NO];
   }
+  if(self->_staticFeed&&(NSInteger)self->_feed.works.size()-self->_current-1<=10)
+   [self loadNextWorkPage];
    [self recoverRecommendationTail];
  });
 }
@@ -976,7 +1025,7 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  _workScene.transform=previewing?CGAffineTransformMake(scale,0,0,scale,0,-rise):CGAffineTransformIdentity;
 }
 - (BOOL)allowsWorkReturnGesture {
- return !_staticFeed||(!_comments&&!_commentTransition&&!DGHasInlineImagePreview(self));
+ return !_staticFeed;
 }
 - (void)animateCommentPanelFor:(NSTimeInterval)duration changes:(dispatch_block_t)changes completion:(dispatch_block_t)completion {
  _commentTransition=YES;
@@ -1181,6 +1230,9 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
 @end
 UIViewController *DGMakeFeedController(void){return [DGFeed new];}
 UIViewController *DGMakeWorkPlayer(NSArray<NSDictionary *> *works,NSInteger selected,DGBridge *bridge){return [[DGFeed alloc] initWithRecords:works selected:selected bridge:bridge];}
+void DGConfigureWorkContinuation(UIViewController *player,DGWorkPageLoader loader){
+ if([player isKindOfClass:DGFeed.class])[(DGFeed *)player setWorkPageLoader:loader];
+}
 NSString *DGCurrentWorkID(UIViewController *player){return [player isKindOfClass:DGFeed.class]?[(DGFeed *)player currentWorkIdentifier]:nil;}
 void DGWorkPreviewChrome(UIViewController *presenter,BOOL previewing){
  if([presenter isKindOfClass:DGFeed.class])[(DGFeed *)presenter workPreviewChrome:previewing];

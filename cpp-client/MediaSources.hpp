@@ -18,6 +18,5 @@ struct PlaybackSources {
 PlaybackSources selectPlaybackSources(const std::vector<std::string> &fallback,const std::vector<MediaSource> &sources);
 enum class PlaybackVariant { standard, quality, smooth, qualityFPS };
 PlaybackVariant playbackVariant(bool quality, bool highFPS) noexcept;
-void preferRedirectPlayback(std::string &primary, std::string &alternate);
 std::vector<std::string> galleryAudioSources(const std::string &primary,const std::vector<std::string> &alternates);
 }

@@ -144,7 +144,7 @@ std::string ipLocation(WebValue value){
     return province.empty()?city:city.empty()||city==province?province:province+"·"+city;
 }
 std::int64_t count(WebValue value){double number=value.number();return std::isfinite(number)&&number>0?static_cast<std::int64_t>(std::min(number,9e15)):0;}
-WebWork project(WebValue item,WebValue regions,bool own){
+WebWork project(WebValue item,WebValue regions,bool preferPublishedCover){
     WebWork result;auto &work=result.work;
     auto video=item["video"],author=item["author"],stats=item["statistics"],info=any(item,{"image_post_info","imagePostInfo"}).decoded();
     auto sound=item["music"];if(!sound)sound=info["music"];
@@ -161,7 +161,16 @@ WebWork project(WebValue item,WebValue regions,bool own){
     const double width=video["width"].number(),height=video["height"].number();
     result.landscapeVideo=work.images.empty()&&height>0&&width>height;
     result.hasLivePhoto=gallery.live||declaredLive(item)||declaredLive(info)||std::any_of(work.imageMotions.begin(),work.imageMotions.end(),[](const auto &url){return !url.empty();});
-    work.cover=address(video[own?"cover":"origin_cover"]);if(work.cover.empty())work.cover=address(video[own?"origin_cover":"cover"]);if(work.cover.empty()&&!work.images.empty())work.cover=work.images.front();
+    if(preferPublishedCover){
+        for(auto candidate:{video["custom_cover"],video["customCover"],item["custom_cover"],item["customCover"],
+            video["cover"],item["cover"],video["cover_original_scale"],video["coverOriginalScale"]}){
+            work.cover=address(candidate);
+            if(!work.cover.empty())break;
+        }
+    }
+    if(work.cover.empty())work.cover=address(video["origin_cover"]);
+    if(work.cover.empty())work.cover=address(video["cover"]);
+    if(work.cover.empty()&&!work.images.empty())work.cover=work.images.front();
     std::vector<MediaSource> variants;auto rates=video["bit_rate"];
     for(std::size_t i=0;i<std::min<std::size_t>(rates.size(),32);++i){
         auto rate=rates.at(i);auto format=rate["format"].text();if(!format.empty()&&format!="mp4")continue;auto play=rate["play_addr"];auto urls=addresses(play);if(urls.empty())continue;

@@ -52,7 +52,10 @@ static UIImage *DGMaskImage(NSData *bytes,size_t width,size_t height){
 }
 - (void)sample{
  NSInteger level=[self level];BOOL adaptive=_adaptive&&(_item||_image.image)&&_contrastRect.size.width>0&&_contrastRect.size.height>0;
- if(!_active||_busy||DGAnimationPriorityActive()||(level==4&&!adaptive)||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive||NSProcessInfo.processInfo.thermalState>=NSProcessInfoThermalStateSerious)return;
+ NSProcessInfo *process=NSProcessInfo.processInfo;
+ if(!_active||_busy||DGAnimationPriorityActive()||(level==4&&!adaptive)||
+    UIApplication.sharedApplication.applicationState!=UIApplicationStateActive||
+    process.lowPowerModeEnabled||process.thermalState>=NSProcessInfoThermalStateSerious)return;
  CIImage *input=nil;
  if(_item){
   CVPixelBufferRef buffer=DGCopyVideoFrame(_item,CACurrentMediaTime(),nullptr);

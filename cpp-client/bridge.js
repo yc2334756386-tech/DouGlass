@@ -308,6 +308,7 @@
     async request(operation,params={}){
     const operationStarted=Date.now();
     const cursor=String(params.cursor||'0');
+    const countFor=fallback=>String(Math.max(1,Math.min(30,Math.trunc(Number(params.count)||fallback))));
     try {
       if(operation==='normalizeMusicResponse'){
         const data=parse(params.json);if(!data||Number(data.status_code??-1)!==0)throw new Error(data?.status_msg||data?.message||'原声移动接口未返回有效内容');
@@ -317,7 +318,7 @@
         return Object.assign(result,{lookup:'mobile'});
       }
       if(operation==='feed'){
-        const data=await get('/aweme/v1/web/tab/feed/',{count:'10',refresh_index:String(params.refresh||1),video_type_select:'1',aweme_pc_rec_raw_data:JSON.stringify({is_client:false,ff_danmaku_status:0,danmaku_switch_status:0}),globalwid:'',pull_type:params.manual||Number(params.refresh||1)>=3?'2':'0',min_window:'0',free_right:'0',ug_source:'',creative_id:''});
+        const data=await get('/aweme/v1/web/tab/feed/',{count:countFor(10),refresh_index:String(params.refresh||1),video_type_select:'1',aweme_pc_rec_raw_data:JSON.stringify({is_client:false,ff_danmaku_status:0,danmaku_switch_status:0}),globalwid:'',pull_type:params.manual||Number(params.refresh||1)>=3?'2':'0',min_window:'0',free_right:'0',ug_source:'',creative_id:''});
         if(!Array.isArray(data.aweme_list))throw new Error('推荐接口没有返回作品，请稍后刷新；当前登录信息会保留');
         return page(data,data.aweme_list,data.cursor||params.refresh||'0',data.has_more==null?true:data.has_more);
       }
@@ -406,14 +407,16 @@
         return {items,cursor:String(data.max_time||0),more:!!data.has_more};
       }
       if(operation==='works'||operation==='likes'){
-        const query=operation==='works'?{sec_user_id:params.sec,max_cursor:cursor,locate_query:'false',show_live_replay_strategy:'1',need_time_list:'1',time_list_query:'0',whale_cut_token:'',cut_version:'1',count:'30'}:{sec_user_id:params.sec,max_cursor:cursor,min_cursor:'0',count:'30',cut_version:'1'};
+        const count=countFor(30);
+        const query=operation==='works'?{sec_user_id:params.sec,max_cursor:cursor,locate_query:'false',show_live_replay_strategy:'1',need_time_list:'1',time_list_query:'0',whale_cut_token:'',cut_version:'1',count}:{sec_user_id:params.sec,max_cursor:cursor,min_cursor:'0',count,cut_version:'1'};
         const data=await get(operation==='works'?'/aweme/v1/web/aweme/post/':'/aweme/v1/web/aweme/favorite/',query,{postList:operation==='works'});
         const pinned=operation==='works'&&cursor==='0'&&Array.isArray(data.top_aweme_list)?data.top_aweme_list:[];const topIDs=new Set((Array.isArray(data.top_aweme_ids)?data.top_aweme_ids:[]).map(id).filter(Boolean));
         const list=[...pinned.map(item=>Object.assign({},item,{is_top:1})),...(data.aweme_list||[])].filter(item=>!(operation==='works'&&item.status&&Number(item.status.private_status)===1));for(const item of list)if(topIDs.has(id(item.aweme_id)))item.is_top=1;
-        return {workCards:list,ownWorkList:operation==='works',cursor:id(data.max_cursor??data.cursor??0),more:!!data.has_more};
+        return {workCards:list,preferPublishedCover:true,cursor:id(data.max_cursor??data.cursor??0),more:!!data.has_more};
       }
       if(operation==='collections'){
-        const data=await post('/aweme/v1/web/aweme/listcollection/',{cursor,count:'30'},new URLSearchParams({count:'30',cursor}).toString());return {workCards:data.aweme_list||[],cursor:id(data.cursor??0),more:!!data.has_more};
+        const count=countFor(30);
+        const data=await post('/aweme/v1/web/aweme/listcollection/',{cursor,count},new URLSearchParams({count,cursor}).toString());return {workCards:data.aweme_list||[],preferPublishedCover:true,cursor:id(data.cursor??0),more:!!data.has_more};
       }
       if(operation==='musicList'){
         const data=await get('/aweme/v1/web/music/listcollection/',{cursor,count:'20'});return {items:(data.mc_list||[]).map(value=>Object.assign(music(value),{collected:true})).filter(item=>item.id),cursor:String(data.cursor||0),more:!!data.has_more};
@@ -439,7 +442,7 @@
       }
       if(operation==='search'){
         const searchId=cursor==='0'?'':id(params.searchId);
-        const query={search_channel:'aweme_general',keyword:params.kw||'',search_source:'normal_search',query_correct_type:'1',is_filter_search:'0',from_group_id:'',offset:cursor,count:'24',need_filter_settings:cursor==='0'?'1':'0',list_type:'single'};
+        const query={search_channel:'aweme_general',keyword:params.kw||'',search_source:'normal_search',query_correct_type:'1',is_filter_search:'0',from_group_id:'',offset:cursor,count:countFor(24),need_filter_settings:cursor==='0'?'1':'0',list_type:'single'};
         if(searchId)query.search_id=searchId;
         const data=await get('/aweme/v1/web/general/search/single/',query);
         const cards=Array.isArray(data.data)&&data.data.length?data.data:(data.aweme_list??data.data??[]);

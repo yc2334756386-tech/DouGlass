@@ -154,6 +154,7 @@ BOOL LooksLikeVideo(NSURL *file){
  return _budget.contains(String(identifier))?[self file:identifier]:nil;
 }
 - (void)setIdle:(BOOL)idle {
+ idle=idle&&!NSProcessInfo.processInfo.lowPowerModeEnabled;
  if(_idle!=idle)DGDiagnostic(@"cache.idle",[NSString stringWithFormat:@"enabled=%d queued=%lu ready=%lu downloading=%d",idle,(unsigned long)_queue.works().size(),(unsigned long)_budget.count(),_task!=nil]);
  _idle=idle;
  NSURLSessionDownloadTask *task=_task;

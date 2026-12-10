@@ -114,7 +114,7 @@ EndAction PlayerCore::ended(const PlayerObservation &o,bool compact,bool automat
 }
 RateAction PlayerCore::changeRate(const PlayerObservation &o,bool resume,double now) noexcept{
     if(!allows(PlayerTask::play,o))return RateAction::blocked;
-    if(resume||o.rewind||start.hasPosition()||o.activity==PlaybackActivity::paused)return RateAction::start;
+    if(resume||o.rewind||start.hasPosition()||!o.ready||o.activity==PlaybackActivity::paused)return RateAction::start;
     if(std::abs(o.currentRate-desiredRate())<.01)return RateAction::unchanged;
     start.recordRateRequest(desiredRate(),now);continuity.begin(o.seconds,now);return RateAction::change;
 }

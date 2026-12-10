@@ -24,19 +24,23 @@ PlaybackSource choose(const std::vector<std::string> &preferred,const std::vecto
     auto preferredRedirect=std::find_if(preferred.begin(),preferred.end(),redirected);
     auto otherRedirect=std::find_if(alternates.begin(),alternates.end(),redirected);
     if(preferredRedirect!=preferred.end())selected.primary=*preferredRedirect;
-    else if(otherRedirect!=alternates.end())selected.primary=*otherRedirect;
     else if(direct!=preferred.end())selected.primary=*direct;
+    else if(otherRedirect!=alternates.end())selected.primary=*otherRedirect;
     else if(auto other=std::find_if(alternates.begin(),alternates.end(),webURL);other!=alternates.end())selected.primary=*other;
     if(direct!=preferred.end()&&*direct!=selected.primary)selected.alternate=*direct;
     else {
         auto distinct=[&](const std::string &url){return webURL(url)&&url!=selected.primary;};
         if(auto next=std::find_if(preferred.begin(),preferred.end(),distinct);next!=preferred.end())selected.alternate=*next;
+        else if(otherRedirect!=alternates.end()&&distinct(*otherRedirect))selected.alternate=*otherRedirect;
         else if(auto other=std::find_if(alternates.begin(),alternates.end(),distinct);other!=alternates.end())selected.alternate=*other;
     }
     return selected;
 }
 double standardScore(const MediaSource &source) {
-    return (source.shortSide>=540?0.:100000000.)+std::abs((source.bitrate>0?source.bitrate:1200000.)-1200000.);
+    const double side=source.shortSide>0?source.shortSide:360;
+    const double bitrate=source.bitrate>0?source.bitrate:1500000.;
+    // Prefer a 720p-class source without making the highest bitrate the default.
+    return std::abs(side-720.)*6000.+std::abs(bitrate-1500000.);
 }
 bool higherQuality(const MediaSource &a,const MediaSource &b) {
     return a.shortSide!=b.shortSide?a.shortSide>b.shortSide:a.bitrate>b.bitrate;
@@ -50,9 +54,6 @@ PlaybackSource variant(const MediaSource *source) {
 PlaybackVariant playbackVariant(bool quality, bool highFPS) noexcept {
     if(quality)return highFPS?PlaybackVariant::qualityFPS:PlaybackVariant::quality;
     return highFPS?PlaybackVariant::smooth:PlaybackVariant::standard;
-}
-void preferRedirectPlayback(std::string &primary, std::string &alternate) {
-    if(primary.find("/aweme/v1/play/")==std::string::npos&&redirected(alternate))std::swap(primary,alternate);
 }
 PlaybackSources selectPlaybackSources(const std::vector<std::string> &fallback,const std::vector<MediaSource> &sources) {
     const auto hasURL=[](const MediaSource &source){return std::any_of(source.urls.begin(),source.urls.end(),webURL);};

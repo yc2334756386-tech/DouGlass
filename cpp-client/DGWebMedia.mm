@@ -125,9 +125,10 @@ NSDictionary *NativeCommentPage(NSDictionary *page){
 NSDictionary *NativeWorkPage(NSDictionary *page){
     CFTimeInterval started=CACurrentMediaTime();FoundationWebReader reader;
     static NSDictionary *regions;static dispatch_once_t once;dispatch_once(&once,^{NSData *data=[NSData dataWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"DouyinPublicationRegions" ofType:@"json"]];id value=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;regions=[value isKindOfClass:NSDictionary.class]?value:@{};});
-    auto native=douglass::readWebWorkCards({&reader,(__bridge const void *)page[@"workCards"]},{&reader,(__bridge const void *)regions},[page[@"ownWorkList"]boolValue],page[@"searchCursor"]!=nil);
+    const bool preferPublishedCover=[page[@"ownWorkList"]boolValue]||[page[@"preferPublishedCover"]boolValue];
+    auto native=douglass::readWebWorkCards({&reader,(__bridge const void *)page[@"workCards"]},{&reader,(__bridge const void *)regions},preferPublishedCover,page[@"searchCursor"]!=nil);
     NSMutableArray *items=[NSMutableArray arrayWithCapacity:native.works.size()];for(const auto &row:native.works)[items addObject:NativeWork(row)];
-    NSMutableDictionary *result=[page mutableCopy];[result removeObjectForKey:@"workCards"];[result removeObjectForKey:@"ownWorkList"];result[@"items"]=items;
+    NSMutableDictionary *result=[page mutableCopy];[result removeObjectForKey:@"workCards"];[result removeObjectForKey:@"ownWorkList"];[result removeObjectForKey:@"preferPublishedCover"];result[@"items"]=items;
     if([page[@"searchCursor"]isKindOfClass:NSDictionary.class]){
         NSDictionary *paging=page[@"searchCursor"];auto cursor=douglass::webSearchCursor(String(paging[@"current"]),{&reader,(__bridge const void *)paging[@"proposed"]},Number(paging[@"rawRows"]),items.count,[page[@"more"]boolValue]);result[@"cursor"]=Text(cursor.next);result[@"more"]=@(cursor.more);[result removeObjectForKey:@"searchCursor"];
     }

@@ -21,7 +21,8 @@
 
 @implementation DGTimeline {
     UIPanGestureRecognizer *_pan;
-    CALayer *_track,*_progress,*_thumb;
+    CALayer *_track,*_progress;
+    UIView *_thumb;
     CADisplayLink *_displayLink;
     __weak AVPlayer *_player;
     double _duration;
@@ -34,8 +35,19 @@
         self.isAccessibilityElement=YES;self.accessibilityLabel=@"视频播放进度";self.accessibilityTraits=UIAccessibilityTraitAdjustable;
         _track=[CALayer layer];_track.cornerRadius=1.5;
         _progress=[CALayer layer];_progress.cornerRadius=1.5;_progress.anchorPoint=CGPointMake(0,.5);
-        _thumb=[CALayer layer];_thumb.cornerRadius=3;_thumb.backgroundColor=UIColor.whiteColor.CGColor;
-        for(CALayer *layer in @[_track,_progress,_thumb])[self.layer addSublayer:layer];
+        for(CALayer *layer in @[_track,_progress])[self.layer addSublayer:layer];
+        if(@available(iOS 26.0,*)){
+            UIGlassEffect *glass=[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+            glass.tintColor=[UIColor colorWithWhite:1 alpha:.45];
+            _thumb=[[UIVisualEffectView alloc]initWithEffect:glass];
+        }else {
+            _thumb=[UIView new];
+            _thumb.backgroundColor=UIColor.whiteColor;
+        }
+        _thumb.layer.cornerRadius=3;
+        _thumb.clipsToBounds=YES;
+        _thumb.userInteractionEnabled=NO;
+        [self addSubview:_thumb];
         [self updateColors];
         _pan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(pan:)];_pan.maximumNumberOfTouches=1;_pan.delegate=self;[self addGestureRecognizer:_pan];
     }return self;
@@ -63,7 +75,8 @@
     [CATransaction begin];[CATransaction setDisableActions:YES];
     _track.frame=CGRectMake(0,y-1.5,width,3);
     _progress.position=CGPointMake(0,y);_progress.bounds=CGRectMake(0,0,progress,3);
-    _thumb.bounds=CGRectMake(0,0,thumbWidth,6);_thumb.position=CGPointMake(std::clamp(progress,thumbWidth/2,width-thumbWidth/2),y);
+    const CGFloat thumbCenter=std::clamp(progress,thumbWidth/2,width-thumbWidth/2);
+    _thumb.frame=CGRectMake(thumbCenter-thumbWidth/2,y-3,thumbWidth,6);
     [CATransaction commit];
 }
 - (void)followPlayer:(AVPlayer *)player duration:(double)duration {

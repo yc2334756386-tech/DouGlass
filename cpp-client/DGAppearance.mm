@@ -51,6 +51,10 @@ void DGStyleGlass(UIVisualEffectView *view,BOOL card){
  const CGFloat level=DGAppearanceLevel(DGGlassLevel,DGGlassDefault);
  view.contentView.backgroundColor=DGSurfaceColor(YES,card?.28+level*.66:level*.68);
 }
+void DGUnstyleGlass(UIVisualEffectView *view){
+ objc_setAssociatedObject(view,&DGGlassKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+ view.contentView.backgroundColor=UIColor.clearColor;
+}
 UIColor *DGSelectedControlBackground(void) {
  const CGFloat selection=DGAppearanceLevel(DGSelectionLevel,DGSelectionDefault);
  const CGFloat light=DGAppearanceLevel(DGLightLevel,DGLightDefault);

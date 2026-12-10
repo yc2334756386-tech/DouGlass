@@ -63,7 +63,6 @@ static inline std::pair<std::string,std::string> DGReadPlaybackSources(NSDiction
         play=String(value[@"play"]);
     }
     std::string alternate=String(selected[@"alternate"]);
-    douglass::preferRedirectPlayback(play,alternate);
     return {std::move(play),std::move(alternate)};
 }
 static inline Work ReadWork(NSDictionary *value) {
@@ -221,6 +220,9 @@ void DGLoadCommentStill(DGImage *image,NSString *motion);
 void DGConfirmCommentStillSave(UIViewController *host,UIImage *image);
 UIViewController *DGMakeFeedController(void);
 UIViewController *DGMakeWorkPlayer(NSArray<NSDictionary *> *works, NSInteger selected, DGBridge *bridge);
+typedef void (^DGWorkPageCompletion)(NSArray<NSDictionary *> *works, BOOL more);
+typedef void (^DGWorkPageLoader)(DGWorkPageCompletion completion);
+void DGConfigureWorkContinuation(UIViewController *player, DGWorkPageLoader loader);
 NSString *DGCurrentWorkID(UIViewController *player);
 UIViewController *DGMakeProfile(DGBridge *bridge, NSString *sec, NSString *name, NSString *locate);
 UIViewController *DGMakeSearch(DGBridge *bridge);

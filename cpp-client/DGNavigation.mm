@@ -74,6 +74,12 @@ void DGConfigurePageTransition(UIViewController *controller){DGPageTransition *t
  if(gesture==self.interactivePopGestureRecognizer)return self.viewControllers.count>1;
  return self.viewControllers.count==1&&self.presentingViewController&&[objc_getAssociatedObject(self,DGPageKey)isKindOfClass:DGPageTransition.class];
 }
+- (void)viewDidLayoutSubviews {
+ [super viewDidLayoutSubviews];
+ if(@available(iOS 26.0,*)){
+  self.interactiveContentPopGestureRecognizer.enabled=DGWorkAllowsReturnGesture(self.topViewController);
+ }
+}
 - (void)rootBack:(UIScreenEdgePanGestureRecognizer *)gesture{
  DGPageTransition *transition=objc_getAssociatedObject(self,DGPageKey);if(!transition)return;
  CGFloat fraction=MIN(1,MAX(0,[gesture translationInView:self.view].x/MAX(1,self.view.bounds.size.width)));

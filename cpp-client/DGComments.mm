@@ -3,6 +3,7 @@
 #import "DGDiagnostics.h"
 #import "DGImageMotion.h"
 #import "DGAnimation.h"
+#import "DGPreferences.h"
 #import <objc/runtime.h>
 #include <unordered_map>
 #include "InteractionState.hpp"
@@ -627,7 +628,9 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
 @end
 @implementation DGComments {
     DGBridge *_bridge;
-    DGImage *_backdrop;UIVisualEffectView *_backdropBlur;UIView *_backdropShade;
+    DGImage *_backdrop;
+    UIVisualEffectView *_backdropEffect;
+    UIView *_backdropShade;
     NSString *_workID,*_parent,*_focusID,*_focusParent,*_highlightID;
     std::string _workAuthorID,_workAuthorUID;
     NSUInteger _focusPages;
@@ -692,10 +695,19 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     _rowHeights=[NSMutableDictionary dictionary];
-    _backdrop=[DGImage new];_backdrop.contentMode=UIViewContentModeScaleAspectFill;_backdrop.clipsToBounds=YES;[_backdrop remote:self.coverURL?:@""];[self.view addSubview:_backdrop];
-    _backdropBlur=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];[self.view addSubview:_backdropBlur];_backdropShade=[UIView new];[self updateAppearance];[self.view addSubview:_backdropShade];
+    _backdrop=[DGImage new];_backdrop.contentMode=UIViewContentModeScaleAspectFill;_backdrop.clipsToBounds=YES;
+    _backdrop.userInteractionEnabled=NO;
+    [self.view addSubview:_backdrop];
+    _backdropEffect=[[UIVisualEffectView alloc]initWithEffect:nil];
+    _backdropEffect.userInteractionEnabled=NO;
+    [self.view addSubview:_backdropEffect];
+    _backdropShade=[UIView new];
+    _backdropShade.userInteractionEnabled=NO;
+    [self.view addSubview:_backdropShade];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateAppearance) name:@"DGAppearanceChanged" object:nil];
-    self.view.backgroundColor=UIColor.clearColor; self.view.clipsToBounds=YES;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateAppearance) name:@"DouGlassSettingsChanged" object:nil];
+    self.view.clipsToBounds=YES;
+    [self updateAppearance];
     self.view.layer.cornerRadius=30; self.view.layer.cornerCurve=kCACornerCurveContinuous;
     self.view.layer.maskedCorners=kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner;
     _handle=[UIView new]; _handle.backgroundColor=UIColor.tertiaryLabelColor; _handle.layer.cornerRadius=2.5; [self.view addSubview:_handle];
@@ -736,7 +748,7 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     _table.backgroundView=_empty; [self loadMore];
 }
 - (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews]; CGRect b=self.view.bounds; CGFloat width=b.size.width; _backdrop.frame=b;_backdropBlur.frame=b;_backdropShade.frame=b;
+    [super viewDidLayoutSubviews]; CGRect b=self.view.bounds; CGFloat width=b.size.width; _backdrop.frame=b;_backdropEffect.frame=b;_backdropShade.frame=b;
     if(fabs(_heightWidth-width)>.5){_heightWidth=width;[_rowHeights removeAllObjects];}
     _handle.frame=CGRectMake((width-50)/2,8,50,5); _titleLabel.frame=CGRectMake(68,24,MAX(0,width-136),30);
     _handleHit.frame=CGRectMake((width-140)/2,0,140,26);
@@ -748,7 +760,27 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
     _table.contentInset=UIEdgeInsetsMake(0,0,MAX(12,self.view.safeAreaInsets.bottom),0);
     if(_previewOpen&&!_previewUserMoved&&!_table.dragging&&!_table.decelerating)[self restorePreviewPosition];
 }
-- (void)updateAppearance{_backdropShade.backgroundColor=DGCommentBackground();}
+- (void)setCoverURL:(NSString *)coverURL {
+    if(_coverURL==coverURL||[_coverURL isEqualToString:coverURL])return;
+    _coverURL=coverURL.copy;
+    if(self.isViewLoaded)[self updateAppearance];
+}
+- (void)updateAppearance {
+    const NSInteger setting=[NSUserDefaults.standardUserDefaults integerForKey:DGCommentMaterialKey];
+    const BOOL glass=setting==DGCommentMaterialGlass;
+    const BOOL blur=setting==DGCommentMaterialBlur;
+    self.view.backgroundColor=DGPageBackground();
+    _backdrop.hidden=!(glass||blur);
+    [_backdrop remote:_backdrop.hidden?@"":self.coverURL?:@""];
+    UIVisualEffect *effect=nil;
+    if(blur)effect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+    if(glass){
+        if(@available(iOS 26.0,*))effect=[UIGlassEffect effectWithStyle:UIGlassEffectStyleClear];
+    }
+    _backdropEffect.effect=effect;
+    _backdropEffect.hidden=!effect;
+    _backdropShade.backgroundColor=blur?DGCommentBackground():glass?DGSurfaceColor(NO,.36):UIColor.clearColor;
+}
 - (void)close { if(self.closeAction)self.closeAction(); }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{if(![gesture isKindOfClass:UIPanGestureRecognizer.class])return YES;CGPoint velocity=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];return velocity.y>0&&velocity.y>fabs(velocity.x);}
 - (void)dragHandle:(UIPanGestureRecognizer *)gesture {
