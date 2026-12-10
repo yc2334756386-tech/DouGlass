@@ -2110,8 +2110,14 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  if(!UIAccessibilityIsReduceMotionEnabled()){
   UIZoomTransitionOptions *options=[UIZoomTransitionOptions new];
   options.dimmingVisualEffect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
+  __weak UIViewController *weakPlayer=player;
   options.interactiveDismissShouldBegin=^BOOL(UIZoomTransitionInteractionContext *context){
-   return NO;
+   UIViewController *workPlayer=weakPlayer;
+   if(!workPlayer||!DGWorkAllowsReturnGesture(workPlayer))return NO;
+   const BOOL rightToLeft=workPlayer.view.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
+   const CGFloat edgeDistance=rightToLeft?CGRectGetWidth(workPlayer.view.bounds)-context.location.x:context.location.x;
+   const CGFloat inwardSpeed=rightToLeft?-context.velocity.dx:context.velocity.dx;
+   return edgeDistance<=36&&inwardSpeed>MAX(25,fabs(context.velocity.dy)*1.4);
   };
   player.preferredTransition=[UIViewControllerTransition zoomWithOptions:options sourceViewProvider:^UIView *(UIZoomTransitionSourceViewProviderContext *context){
    DGExplore *self=weak;if(!self)return nil;

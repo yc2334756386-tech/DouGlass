@@ -781,6 +781,8 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
  if(_core.state().seeking||_core.state().dragging){
   ++_restartToken;_core.preview.cancel();_core.seek(NO);_core.drag(NO);_core.preview.released();
   [_observedItem cancelPendingSeeks];[_generator cancelAllCGImageGeneration];_previewGlass.hidden=YES;
+  [self cancelLoadingIndicator];
+  _pause.hidden=!_core.state().paused;
  }
  [_slider stopFollowing];_slider.userInteractionEnabled=!_prepared.needsBeginning;_slider.value=0;_shownElapsed=0;_elapsed.text=TimeLabel(0);
  _danmakuTimeline.clearEmitted();[_danmaku.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
@@ -1373,15 +1375,52 @@ static double DGBufferedAhead(AVPlayerItem *item,double position) {
 - (void)finishScrubAt:(double)seconds {
  const BOOL seeking=_core.finishScrub(seconds,_player!=nil,CACurrentMediaTime());_previewGlass.hidden=YES;_core.preview.cancel();_core.preview.released();[_generator cancelAllCGImageGeneration];
  if(!seeking){[self playCurrentVideo];return;}
+ [_player pause];
+ [_slider stopFollowing];
+ _core.start.suspend();
+ [self syncDanmakuPlayback];
+ [self cancelLoadingIndicator];
+ _slider.userInteractionEnabled=NO;
  DGReleaseVideoFrameCache(_observedItem);
- _core.seek(YES);NSUInteger request=++_restartToken;
+ const NSUInteger request=++_restartToken;
  __weak DGFeedCell *weak=self;__weak AVPlayer *weakPlayer=_player;
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,180*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+  DGFeedCell *cell=weak;
+  if(!cell||request!=cell->_restartToken||!cell->_core.state().seeking)return;
+  const auto &state=cell->_core.state();
+  if(state.active&&!state.appInactive&&!state.backgroundMode&&!state.pagingMotion){
+   cell->_pause.hidden=YES;
+   [cell->_loadingSpinner startAnimating];
+  }
+ });
  [_player seekToTime:CMTimeMakeWithSeconds(seconds,600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished){
-  dispatch_async(dispatch_get_main_queue(),^{DGFeedCell *cell=weak;AVPlayer *player=weakPlayer;
-   if(!cell||!player||player!=cell->_player||request!=cell->_restartToken)return;
-   cell->_core.completedSeek(CMTimeGetSeconds(player.currentTime),CACurrentMediaTime());[cell playCurrentVideo];
-  });
+  dispatch_async(dispatch_get_main_queue(),^{[weak completeScrubRequest:request player:weakPlayer finished:finished];});
  }];
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,12*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+  DGFeedCell *cell=weak;
+  if(!cell||request!=cell->_restartToken||!cell->_core.state().seeking)return;
+  [cell->_observedItem cancelPendingSeeks];
+  [cell completeScrubRequest:request player:weakPlayer finished:NO];
+ });
+}
+- (void)completeScrubRequest:(NSUInteger)request player:(AVPlayer *)player finished:(BOOL)finished {
+ if(!player||player!=_player||request!=_restartToken||!_core.state().seeking)return;
+ ++_restartToken;
+ const double position=CMTimeGetSeconds(player.currentTime);
+ const double duration=CMTimeGetSeconds(player.currentItem.duration);
+ const CFTimeInterval now=CACurrentMediaTime();
+ _core.completedSeek(position,now);
+ _slider.userInteractionEnabled=YES;
+ [self cancelLoadingIndicator];
+ _pause.hidden=!_core.state().paused;
+ if(std::isfinite(position)&&std::isfinite(duration)&&duration>0)_slider.value=position/duration;
+ if(std::isfinite(position)&&position>=0){
+  _shownElapsed=(long)position;
+  _elapsed.text=TimeLabel(position);
+ }
+ if(!finished&&_core.state().active&&!_core.state().appInactive&&!_core.state().backgroundMode&&
+    !_core.state().pagingMotion&&self.window)DGToast(self.presenter,@"进度跳转失败，可再次拖动");
+ [self playCurrentVideo];
 }
 - (void)seekCancel{
  if(!_core.state().dragging)return;

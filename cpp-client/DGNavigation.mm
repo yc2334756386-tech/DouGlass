@@ -77,7 +77,7 @@ void DGConfigurePageTransition(UIViewController *controller){DGPageTransition *t
 - (void)viewDidLayoutSubviews {
  [super viewDidLayoutSubviews];
  if(@available(iOS 26.0,*)){
-  self.interactiveContentPopGestureRecognizer.enabled=DGWorkAllowsReturnGesture(self.topViewController);
+  self.interactiveContentPopGestureRecognizer.enabled=DGWorkAllowsReturnGesture(self.topViewController,YES);
  }
 }
 - (void)rootBack:(UIScreenEdgePanGestureRecognizer *)gesture{

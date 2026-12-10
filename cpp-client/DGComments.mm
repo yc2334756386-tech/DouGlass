@@ -767,19 +767,14 @@ static NSArray<NSDictionary *> *DGCommentMentionLinks(const Comment &comment) {
 }
 - (void)updateAppearance {
     const NSInteger setting=[NSUserDefaults.standardUserDefaults integerForKey:DGCommentMaterialKey];
-    const BOOL glass=setting==DGCommentMaterialGlass;
-    const BOOL blur=setting==DGCommentMaterialBlur;
+    // Treat the former glass selection as the remaining translucent material.
+    const BOOL blur=setting==DGCommentMaterialBlur||setting==2;
     self.view.backgroundColor=DGPageBackground();
-    _backdrop.hidden=!(glass||blur);
-    [_backdrop remote:_backdrop.hidden?@"":self.coverURL?:@""];
-    UIVisualEffect *effect=nil;
-    if(blur)effect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
-    if(glass){
-        if(@available(iOS 26.0,*))effect=[UIGlassEffect effectWithStyle:UIGlassEffectStyleClear];
-    }
-    _backdropEffect.effect=effect;
-    _backdropEffect.hidden=!effect;
-    _backdropShade.backgroundColor=blur?DGCommentBackground():glass?DGSurfaceColor(NO,.36):UIColor.clearColor;
+    _backdrop.hidden=!blur;
+    [_backdrop remote:blur?(self.coverURL?:@""):@""];
+    _backdropEffect.effect=blur?[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]:nil;
+    _backdropEffect.hidden=!blur;
+    _backdropShade.backgroundColor=blur?DGCommentBackground():UIColor.clearColor;
 }
 - (void)close { if(self.closeAction)self.closeAction(); }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{if(![gesture isKindOfClass:UIPanGestureRecognizer.class])return YES;CGPoint velocity=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];return velocity.y>0&&velocity.y>fabs(velocity.x);}

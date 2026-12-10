@@ -215,7 +215,7 @@ BOOL DGImagePreviewKeepsPlayback(UIViewController *controller);
 void DGWorkPreviewChrome(UIViewController *presenter,BOOL previewing);
 void DGWorkPreviewDepth(UIViewController *presenter,BOOL previewing);
 UIView *DGWorkPreviewScene(UIViewController *presenter);
-BOOL DGWorkAllowsReturnGesture(UIViewController *presenter);
+BOOL DGWorkAllowsReturnGesture(UIViewController *presenter, BOOL fromContent=NO);
 void DGLoadCommentStill(DGImage *image,NSString *motion);
 void DGConfirmCommentStillSave(UIViewController *host,UIImage *image);
 UIViewController *DGMakeFeedController(void);

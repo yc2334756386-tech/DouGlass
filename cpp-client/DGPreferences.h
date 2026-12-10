@@ -4,6 +4,6 @@ extern NSString *const DGCleanShortcutKey;
 extern NSString *const DGCommentMaterialKey;
 extern NSString *const DGPlaybackControlsGlassKey;
 typedef NS_ENUM(NSInteger,DGCommentMaterial) {
- DGCommentMaterialPlain,DGCommentMaterialBlur,DGCommentMaterialGlass
+ DGCommentMaterialPlain,DGCommentMaterialBlur
 };
 void DGRenderDanmaku(UILabel *label,NSString *plain,NSArray *emoticons);

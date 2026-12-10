@@ -1024,8 +1024,8 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  const CGFloat rise=MIN(20,CGRectGetHeight(_workScene.bounds)*(scale-1)*.35);
  _workScene.transform=previewing?CGAffineTransformMake(scale,0,0,scale,0,-rise):CGAffineTransformIdentity;
 }
-- (BOOL)allowsWorkReturnGesture {
- return !_staticFeed;
+- (BOOL)allowsWorkReturnGestureFromContent:(BOOL)fromContent {
+ return !_staticFeed||(!fromContent&&!_comments&&!_commentTransition&&!DGHasInlineImagePreview(self));
 }
 - (void)animateCommentPanelFor:(NSTimeInterval)duration changes:(dispatch_block_t)changes completion:(dispatch_block_t)completion {
  _commentTransition=YES;
@@ -1243,8 +1243,8 @@ void DGWorkPreviewDepth(UIViewController *presenter,BOOL previewing){
 UIView *DGWorkPreviewScene(UIViewController *presenter){
  return [presenter isKindOfClass:DGFeed.class]?[(DGFeed *)presenter workPreviewScene]:nil;
 }
-BOOL DGWorkAllowsReturnGesture(UIViewController *presenter){
- return ![presenter isKindOfClass:DGFeed.class]||[(DGFeed *)presenter allowsWorkReturnGesture];
+BOOL DGWorkAllowsReturnGesture(UIViewController *presenter,BOOL fromContent){
+ return ![presenter isKindOfClass:DGFeed.class]||[(DGFeed *)presenter allowsWorkReturnGestureFromContent:fromContent];
 }
 UIViewController *DGMakeResumedWorkPlayer(DGBridge *bridge,NSDictionary *state){
  NSMutableArray *records=[NSMutableArray array];NSString *identifier=Text(String(state[@"workID"]));NSInteger selected=NSNotFound;
