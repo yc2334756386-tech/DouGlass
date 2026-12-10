@@ -877,7 +877,7 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  [self beginPaging];[_collection scrollToItemAtIndexPath:[NSIndexPath indexPathForItem:next inSection:0] atScrollPosition:UICollectionViewScrollPositionCenteredVertically animated:YES];return YES;
 }
 - (void)setWorkPageLoader:(DGWorkPageLoader)loader {
- _workPageLoader=loader.copy;
+ _workPageLoader=[loader copy];
  _feed.more=loader!=nil;
 }
 - (void)loadNextWorkPage {
