@@ -2097,7 +2097,12 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
 }
 - (void)openWork:(NSInteger)index {
  NSArray *works=_displayRecords?:@[];if(index<0||index>=(NSInteger)works.count)return;
- if(self.navigationController&&(self.navigationController.topViewController!=self||self.navigationController.transitionCoordinator))return;
+ UINavigationController *navigation=self.navigationController;
+ if(navigation&&navigation.topViewController!=self){
+  id<UIViewControllerTransitionCoordinator> transition=navigation.transitionCoordinator;
+  if(!_zoomPlayer||[transition viewControllerForKey:UITransitionContextFromViewControllerKey]!=_zoomPlayer||
+     [transition viewControllerForKey:UITransitionContextToViewControllerKey]!=self||transition.isInteractive)return;
+ }
  DGDiagnosticMemory(@"explore.open_work");[_librarySearch resignFirstResponder];DGMusicStop();
  NSDictionary *selected=works[index];
  NSDictionary *cached=DGHistoryPhotoCount(selected)?DGCachedGallerySources(DGValue(selected[@"id"])):nil;
@@ -2105,7 +2110,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
  if(ready!=selected){NSMutableArray *updated=[works mutableCopy];updated[index]=ready;works=updated;}
  CFTimeInterval preparing=CACurrentMediaTime();UIViewController *player=DGMakeWorkPlayer(works,index,_bridge);DGDiagnostic(@"explore.work_prepared",[NSString stringWithFormat:@"records=%lu selected=%ld ms=%.1f lazy=1",(unsigned long)works.count,(long)index,(CACurrentMediaTime()-preparing)*1000]);
  [self continuePlayerFromWorks:works player:player];
- if(!self.navigationController){player.modalPresentationStyle=UIModalPresentationFullScreen;[self presentViewController:player animated:YES completion:nil];return;}
+ if(!navigation){player.modalPresentationStyle=UIModalPresentationFullScreen;[self presentViewController:player animated:YES completion:nil];return;}
  NSString *identifier=DGValue(works[index][@"id"]);__weak DGExplore *weak=self;
  if(!UIAccessibilityIsReduceMotionEnabled()){
   UIZoomTransitionOptions *options=[UIZoomTransitionOptions new];
@@ -2125,7 +2130,7 @@ typedef NS_ENUM(NSInteger,DGExploreMode){DGExploreProfile,DGExploreSearch,DGExpl
   }];
   _zoomPlayer=player;
  }
- [self.navigationController pushViewController:player animated:YES];
+ [navigation pushViewController:player animated:YES];
 }
 - (void)resolveWorkAtIndex:(NSUInteger)index{
  NSArray *listed=[self listed];if(index>=listed.count)return;NSDictionary *record=listed[index];if(!DGWorkNeedsDetails(record))return;
