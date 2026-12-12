@@ -86,6 +86,7 @@ NSArray *NativeStrings(const std::vector<std::string> &strings){NSMutableArray *
 NSDictionary *NativeWork(const douglass::WebWork &row){
     const auto &w=row.work;NSMutableDictionary *variants=[NSMutableDictionary dictionary];
     AddVariant(variants,@"quality",row.sources.quality);AddVariant(variants,@"smooth",row.sources.smooth);AddVariant(variants,@"qualityFPS",row.sources.qualityFPS);
+    AddVariant(variants,@"original",row.sources.original);
     return @{@"id":Text(w.id),@"contentKey":Text(w.contentKey),@"caption":Text(w.caption),@"author":Text(w.author),@"authorID":Text(w.authorID),@"authorUID":Text(w.authorUID),@"avatar":Text(w.avatar),@"cover":Text(w.cover),@"play":Text(w.play),@"alternate":Text(w.alternate),@"variants":variants,@"images":NativeStrings(w.images),@"imageMotions":NativeStrings(w.imageMotions),@"hasLivePhoto":@(row.hasLivePhoto),@"landscapeVideo":@(row.landscapeVideo),@"pinned":@(row.pinned),@"music":Text(w.music),@"musicSources":NativeStrings(w.musicSources),@"musicID":Text(w.musicID),@"musicTitle":Text(w.musicTitle),@"musicAuthor":Text(w.musicAuthor),@"musicCover":Text(w.musicCover),@"musicShareURL":Text(row.musicShareURL),@"musicCollected":@(row.musicCollected),@"duration":@(w.duration),@"publishedAt":@(w.publishedAt),@"comments":@(w.comments),@"likes":@(w.likes),@"collects":@(w.collects),@"liked":@(w.liked),@"likedKnown":@(row.likedKnown),@"collected":@(w.collected),@"authorFollowStatus":@(w.followStatus),@"authorFollowStatusKnown":@(w.followStatusKnown),@"isAd":@(w.isAd),@"isLive":@(w.isLive),@"location":Text(w.location),@"locationKind":Text(w.locationKind)};
 }
 NSDictionary *NativePerson(const douglass::WebPerson &p){
@@ -172,15 +173,17 @@ NSArray *DGNormalizeWebItems(id items) {
         for(id value in Array(media[@"candidates"])){
             if(![value isKindOfClass:NSDictionary.class])continue;
             NSDictionary *candidate=value;
-            variants.push_back({SourceURLs(candidate[@"urls"]),FiniteNumber(candidate[@"shortSide"]),FiniteNumber(candidate[@"bitrate"]),FiniteNumber(candidate[@"fps"]),[candidate[@"avc"]boolValue]});
+            const bool original=[candidate[@"original"]boolValue]||douglass::isOriginalPlaybackGear(String(candidate[@"gear"]));
+            variants.push_back({SourceURLs(candidate[@"urls"]),FiniteNumber(candidate[@"shortSide"]),FiniteNumber(candidate[@"bitrate"]),FiniteNumber(candidate[@"fps"]),[candidate[@"avc"]boolValue],original});
         }
-        const auto selected=douglass::selectPlaybackSources(SourceURLs(media[@"urls"]),variants);
+        const auto selected=douglass::selectPlaybackSources(SourceURLs(media[@"urls"]),variants,SourceURLs(media[@"originalURLs"]));
         if(selected.standard.primary.empty()&&!Array(row[@"images"]).count)continue;
         NSMutableDictionary *result=[row mutableCopy];
         [result removeObjectForKey:@"mediaSources"];
         result[@"play"]=Text(selected.standard.primary);result[@"alternate"]=Text(selected.standard.alternate);
         NSMutableDictionary *options=[NSMutableDictionary dictionary];
         AddVariant(options,@"quality",selected.quality);AddVariant(options,@"smooth",selected.smooth);AddVariant(options,@"qualityFPS",selected.qualityFPS);
+        AddVariant(options,@"original",selected.original);
         result[@"variants"]=options;
         [results addObject:result];
     }

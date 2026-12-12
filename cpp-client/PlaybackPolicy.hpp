@@ -18,8 +18,10 @@ public:
     static constexpr double startingRate = 1.5;
     std::uint64_t begin(double originY, double maximum) noexcept;
     std::optional<HoldTierChange> move(double y) noexcept;
-    std::optional<double> apply(std::uint64_t ticket) noexcept;
+    std::optional<double> apply(std::uint64_t ticket, double currentRate,
+                                double buffered, double remaining) noexcept;
     std::optional<double> pendingRate(std::uint64_t ticket) const noexcept;
+    void cancelPending() noexcept;
     bool end() noexcept;
     bool active() const noexcept { return active_; }
     bool waiting() const noexcept { return waiting_; }
@@ -28,7 +30,6 @@ public:
         return active_ && !waiting_ ? applied_ : normal;
     }
 private:
-    void cancelPending() noexcept;
     bool active_ = false;
     bool waiting_ = false;
     double originY_ = 0, maximum_ = 3, target_ = startingRate, applied_ = startingRate;

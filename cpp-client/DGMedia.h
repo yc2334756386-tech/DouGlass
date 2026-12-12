@@ -15,6 +15,7 @@
 @property(nonatomic,strong) DGBridge *bridge;
 @property(nonatomic,weak) UIViewController *presenter;
 - (void)display:(const Work &)work;
+- (void)applyPlaybackQuality;
 - (NSString *)workIdentifier;
 - (void)displayPendingRecord:(NSDictionary *)record;
 - (void)active:(BOOL)active;

@@ -260,9 +260,13 @@
     const candidates=(Array.isArray(video.bit_rate)?video.bit_rate:[]).filter(rate=>rate&&(!rate.format||rate.format==='mp4')&&addresses(rate.play_addr).length).slice(0,32).map(rate=>({
       urls:addresses(rate.play_addr).slice(0,12),
       shortSide:Math.min(Number(rate.play_addr?.width||video.width||0),Number(rate.play_addr?.height||video.height||0)),
-      bitrate:Number(rate.bit_rate||0),fps:Number(rate.FPS||rate.fps||rate.play_addr?.fps||0),avc:!rate.is_h265&&!/h265|hevc/i.test(rate.gear_name||'')
+      bitrate:Number(rate.bit_rate||0),fps:Number(rate.FPS||rate.fps||rate.play_addr?.fps||0),avc:!rate.is_h265&&!/h265|hevc/i.test(rate.gear_name||''),
+      original:[true,1,'1','true'].includes(rate.is_original??rate.isOriginal),gear:rate.gear_name||''
     }));
-    const mediaSources={urls:addresses(video.play_addr).slice(0,12),candidates};
+    const originalURLs=[...new Set([
+      video.play_addr_original,video.original_play_addr,video.playAddrOriginal,video.originalPlayAddr
+    ].flatMap(addresses))].slice(0,12);
+    const mediaSources={urls:addresses(video.play_addr).slice(0,12),candidates,originalURLs};
     const rawIP=ipFrom(author)||ipFrom(item);
     // Human-readable work publication fields are not proof of a person's precise IP city.
     const ip=rawIP.replace(/^IP属地[:：\s]*/,'');
@@ -291,7 +295,7 @@
     }
     return null;
   };
-  const works=list=>(Array.isArray(list)?list:[]).filter(Boolean).map(item=>work(item.aweme_info||item.aweme||item)).filter(item=>item.id&&(item.play||item.images.length||item.mediaSources?.urls.length||item.mediaSources?.candidates.length));
+  const works=list=>(Array.isArray(list)?list:[]).filter(Boolean).map(item=>work(item.aweme_info||item.aweme||item)).filter(item=>item.id&&(item.play||item.images.length||item.mediaSources?.urls.length||item.mediaSources?.candidates.length||item.mediaSources?.originalURLs?.length));
   const musicWorks=(list,identifier,scoped=false)=>works(list).flatMap(item=>{
     if(item.musicID)return item.musicID===identifier?[item]:[];
     return scoped&&identifier?[Object.assign(item,{musicID:identifier})]:[];

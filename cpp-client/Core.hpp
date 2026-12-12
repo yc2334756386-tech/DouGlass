@@ -22,6 +22,7 @@ struct Work {
     bool isAd = false, isLive = false;
     bool materialized = true;
     bool photoSource = false,videoSource = false;
+    bool originalQualityRequested = false;
     double duration = 0;
     bool photo() const noexcept { return !images.empty() || (!materialized&&photoSource); }
     bool playable() const noexcept { return !id.empty() && (photo() || !play.empty() || (!materialized&&videoSource)); }

@@ -55,19 +55,27 @@ PlaybackVariant playbackVariant(bool quality, bool highFPS) noexcept {
     if(quality)return highFPS?PlaybackVariant::qualityFPS:PlaybackVariant::quality;
     return highFPS?PlaybackVariant::smooth:PlaybackVariant::standard;
 }
-PlaybackSources selectPlaybackSources(const std::vector<std::string> &fallback,const std::vector<MediaSource> &sources) {
+bool isOriginalPlaybackGear(std::string_view gear) noexcept {
+    return gear=="origin"||gear=="original"||gear=="origin_quality"||gear=="original_quality";
+}
+PlaybackSources selectPlaybackSources(const std::vector<std::string> &fallback,const std::vector<MediaSource> &sources,
+                                      const std::vector<std::string> &originalURLs) {
     const auto hasURL=[](const MediaSource &source){return std::any_of(source.urls.begin(),source.urls.end(),webURL);};
     const bool preferAVC=std::any_of(sources.begin(),sources.end(),[&](const MediaSource &source){return source.avc&&hasURL(source);});
-    const MediaSource *standard=nullptr,*quality=nullptr,*smooth=nullptr;
+    const MediaSource *standard=nullptr,*quality=nullptr,*smooth=nullptr,*original=nullptr;
     std::vector<std::string> alternates=fallback;
     for(const auto &source:sources){
         if(!hasURL(source))continue;
+        if(source.original&&(!original||higherQuality(source,*original)))original=&source;
         alternates.insert(alternates.end(),source.urls.begin(),source.urls.end());
         if(preferAVC&&!source.avc)continue;
         if(!standard||standardScore(source)<standardScore(*standard))standard=&source;
         if(!quality||higherQuality(source,*quality))quality=&source;
         if(source.fps>0&&(!smooth||source.fps>smooth->fps||(source.fps==smooth->fps&&higherQuality(source,*smooth))))smooth=&source;
     }
-    return {choose(standard?standard->urls:fallback,alternates),variant(quality),variant(smooth),variant(smooth?smooth:quality)};
+    auto originalSource=original?choose(originalURLs,original->urls):choose(originalURLs,{});
+    auto normal=choose(standard?standard->urls:fallback,alternates);
+    if(normal.primary.empty())normal=originalSource;
+    return {std::move(normal),variant(quality),variant(smooth),variant(smooth?smooth:quality),std::move(originalSource)};
 }
 }

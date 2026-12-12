@@ -176,9 +176,15 @@ WebWork project(WebValue item,WebValue regions,bool preferPublishedCover){
         auto rate=rates.at(i);auto format=rate["format"].text();if(!format.empty()&&format!="mp4")continue;auto play=rate["play_addr"];auto urls=addresses(play);if(urls.empty())continue;
         double width=play["width"].number(),height=play["height"].number();if(width<=0)width=video["width"].number();if(height<=0)height=video["height"].number();
         auto gear=rate["gear_name"].text();double fps=any(rate,{"FPS","fps"}).number();if(fps<=0)fps=play["fps"].number();
-        variants.push_back({std::move(urls),std::min(width,height),rate["bit_rate"].number(),fps,!flag(rate["is_h265"])&&gear.find("h265")==std::string::npos&&gear.find("hevc")==std::string::npos});
+        const bool original=flag(rate["is_original"])||flag(rate["isOriginal"])||isOriginalPlaybackGear(gear);
+        variants.push_back({std::move(urls),std::min(width,height),rate["bit_rate"].number(),fps,!flag(rate["is_h265"])&&gear.find("h265")==std::string::npos&&gear.find("hevc")==std::string::npos,original});
     }
-    result.sources=selectPlaybackSources(addresses(video["play_addr"]),variants);work.play=result.sources.standard.primary;work.alternate=result.sources.standard.alternate;
+    std::vector<std::string> originalURLs;
+    for(auto key:{"play_addr_original","original_play_addr","playAddrOriginal","originalPlayAddr"}){
+        for(auto &url:addresses(video[key]))
+            if(std::find(originalURLs.begin(),originalURLs.end(),url)==originalURLs.end())originalURLs.push_back(std::move(url));
+    }
+    result.sources=selectPlaybackSources(addresses(video["play_addr"]),variants,originalURLs);work.play=result.sources.standard.primary;work.alternate=result.sources.standard.alternate;
     std::unordered_set<std::string> musicURLs;
     for(auto source:{sound["play_url"],sound["play_url_2"],sound["play_url_3"],info["music"]["play_url"]})for(auto &url:addresses(source))if(work.musicSources.size()<6&&musicURLs.insert(url).second)work.musicSources.push_back(std::move(url));
     if(!work.musicSources.empty())work.music=work.musicSources.front();

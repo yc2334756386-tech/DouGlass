@@ -35,8 +35,14 @@ std::optional<HoldTierChange> HoldBoost::move(double y) noexcept {
     target_ = requested;
     return change;
 }
-std::optional<double> HoldBoost::apply(std::uint64_t ticket) noexcept {
+std::optional<double> HoldBoost::apply(std::uint64_t ticket,double currentRate,
+                                      double buffered,double remaining) noexcept {
     if (!pendingRate(ticket)) return std::nullopt;
+    if(currentRate>0&&target_>currentRate+.01){
+        const double needed=std::isfinite(remaining)&&remaining>=0
+            ?std::min(target_*.45,remaining):target_*.45;
+        if(std::isnan(buffered)||buffered+.04<needed)return std::nullopt;
+    }
     waiting_ = false;
     applied_ = target_;
     return applied_;

@@ -82,6 +82,8 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
     void (^_deferredFeedUpdate)(void);
     NSMutableSet<NSString *> *_detailRequested;
     NSMutableDictionary<NSString *,NSDictionary *> *_resolvedDetails;
+    NSCache<NSString *,NSNumber *> *_originalLookups;
+    NSString *_originalLookup;
     NSMutableDictionary<NSString *,NSDictionary *> *_resolvedGallerySources;
     NSCache<NSString *,NSNumber *> *_galleryLookups;
     NSMutableDictionary<NSString *,NSDictionary *> *_channelStates;douglass::ChannelSessions _channelSessions;
@@ -713,6 +715,55 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
   if(self->_foreground&&!self->_inactive&&!self->_pagingMotion)[self activate];
  });
 }
+- (void)resolveOriginalPlaybackAtIndex:(NSInteger)index {
+ if(DGPlaybackQualityPreference()!=DGPlaybackQuality::original||!_bridge||
+    index<0||index>=(NSInteger)_records.count||index>=(NSInteger)_feed.works.size())return;
+ const Work &work=_feed.works[index];
+ if(work.id.empty()||work.photo()||work.isLive)return;
+ NSDictionary *record=[_history readyAt:index]?:_records[index];
+ if(DGWorkNeedsDetails(record)||!String(DGWorkPlaybackVariant(record,@"original")[@"play"]).empty())return;
+ NSString *identifier=Text(work.id);
+ NSUInteger generation=_generation;
+ NSString *scope=DGCurrentFeedScope();
+ if(!_originalLookups){_originalLookups=[NSCache new];_originalLookups.countLimit=96;}
+ NSString *key=[NSString stringWithFormat:@"%@/%lu/%@",scope,(unsigned long)generation,identifier];
+ CFTimeInterval now=CACurrentMediaTime();
+ if(_originalLookup||[[_originalLookups objectForKey:key] doubleValue]>now)return;
+ _originalLookup=key;
+ [_originalLookups setObject:@(now+180) forKey:key];
+ __weak DGFeed *weak=self;
+ DGResolveWorkDetails(_bridge,record,YES,^(NSDictionary *result,NSString *error){
+  DGFeed *self=weak;
+  if(!self)return;
+  self->_originalLookup=nil;
+  if(![scope isEqualToString:DGCurrentFeedScope()])return;
+  if(self->_foreground&&self->_visible&&!self->_inactive&&!self->_pagingMotion&&!self->_showingMessages&&
+     (!self.presentedViewController||DGOptionsKeepsPlayback(self.presentedViewController))&&
+     (generation!=self->_generation||index!=self->_current)){
+   [self resolveOriginalPlaybackAtIndex:self->_current];
+  }
+  if(error||generation!=self->_generation)return;
+  NSDictionary *source=DGWorkPlaybackVariant(Array(result[@"items"]).firstObject,@"original");
+  if(String(source[@"play"]).empty())return;
+  const auto found=self->_feed.indexOf(String(identifier));
+  if(!found||*found>=self->_records.count)return;
+  const NSUInteger row=*found;
+  NSDictionary *existing=[self->_history readyAt:row]?:self->_records[row];
+  if(DGHistoryArchived(existing)||!String(DGWorkPlaybackVariant(existing,@"original")[@"play"]).empty())return;
+  NSMutableDictionary *merged=[existing mutableCopy];
+  NSDictionary *variants=[existing[@"variants"] isKindOfClass:NSDictionary.class]?existing[@"variants"]:@{};
+  NSMutableDictionary *sources=[variants mutableCopy];
+  sources[@"original"]=source;
+  merged[@"variants"]=sources;
+  self->_records[row]=merged;
+  [self->_history noteRecordAt:row];
+  NSIndexPath *path=[NSIndexPath indexPathForItem:row inSection:0];
+  DGFeedCell *cell=(DGFeedCell *)[self->_collection cellForItemAtIndexPath:path];
+  if(cell||self->_feed.works[row].materialized)self->_feed.materialize(row,ReadWork(merged));
+  if(cell)[self configureCell:cell atIndexPath:path];
+  if(DGPlaybackQualityPreference()==DGPlaybackQuality::original)[cell applyPlaybackQuality];
+ });
+}
 - (void)applyResolvedDetails{
  if(!_resolvedDetails.count&&!_resolvedGallerySources.count)return;
  NSDictionary *updates=_resolvedDetails.copy;[_resolvedDetails removeAllObjects];
@@ -797,6 +848,7 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
  [selected active:YES];
  if(selected){
   [self resolveBriefWorkAtIndex:_current];
+  [self resolveOriginalPlaybackAtIndex:_current];
   [self resolveGalleryMotionAtIndex:_current priority:YES];
  }
  if(allowed){[self warmAfterSettling];[self resolveIP];}
@@ -1127,7 +1179,9 @@ static NSDictionary *DGWithRelationship(NSDictionary *record,const std::string &
   NSIndexPath *path=[_collection indexPathForCell:cell];
   if(!path)continue;
   [self configureCell:cell atIndexPath:path];
+  [cell applyPlaybackQuality];
  }
+ if(_visible&&!_inactive&&!_pagingMotion&&!_showingMessages)[self resolveOriginalPlaybackAtIndex:_current];
  [self ensureWorkAtIndex:_current-1];[self ensureWorkAtIndex:_current+1];
  DGWarmWorks(_feed.works,_current);
 }

@@ -45,10 +45,35 @@ static inline Work ReadWorkSummary(NSDictionary *value) {
     work.materialized=false;
     return work;
 }
-static inline std::pair<std::string,std::string> DGReadPlaybackSources(NSDictionary *value) {
+static NSString *const DGPlaybackQualityKey=@"douglass.playback.quality";
+enum class DGPlaybackQuality : NSInteger { smart,high,original };
+static inline DGPlaybackQuality DGPlaybackQualityPreference() {
     NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
-    BOOL quality=[prefs boolForKey:@"douglass.quality"],smooth=[prefs boolForKey:@"douglass.highFPS"];
-    NSDictionary *variants=[value[@"variants"]isKindOfClass:NSDictionary.class]?value[@"variants"]:@{};
+    if(![prefs objectForKey:DGPlaybackQualityKey])
+        return [prefs boolForKey:@"douglass.quality"]?DGPlaybackQuality::high:DGPlaybackQuality::smart;
+    const auto quality=[prefs integerForKey:DGPlaybackQualityKey];
+    return static_cast<DGPlaybackQuality>(std::clamp<NSInteger>(quality,0,2));
+}
+static inline NSDictionary *DGWorkPlaybackVariant(NSDictionary *work,NSString *key) {
+    id variants=work[@"variants"];
+    id value=[variants isKindOfClass:NSDictionary.class]?variants[key]:nil;
+    return [value isKindOfClass:NSDictionary.class]?value:nil;
+}
+static inline std::pair<std::string,std::string> DGReadPlaybackSources(NSDictionary *value) {
+    const auto preference=DGPlaybackQualityPreference();
+    BOOL smooth=[NSUserDefaults.standardUserDefaults boolForKey:@"douglass.highFPS"];
+    NSDictionary *original=DGWorkPlaybackVariant(value,@"original");
+    if(preference==DGPlaybackQuality::original){
+        std::string play=String(original[@"play"]);
+        if(!play.empty()){
+            std::string backup=String(original[@"alternate"]);
+            if(backup.empty())backup=String(DGWorkPlaybackVariant(value,@"quality")[@"play"]);
+            if(backup.empty()||backup==play)backup=String(value[@"play"]);
+            if(backup==play)backup=String(value[@"alternate"]);
+            return {std::move(play),std::move(backup)};
+        }
+    }
+    const bool quality=preference!=DGPlaybackQuality::smart;
     NSString *variantKey=@"";
     switch(douglass::playbackVariant(quality,smooth)){
         case douglass::PlaybackVariant::standard: break;
@@ -56,8 +81,8 @@ static inline std::pair<std::string,std::string> DGReadPlaybackSources(NSDiction
         case douglass::PlaybackVariant::smooth: variantKey=@"smooth"; break;
         case douglass::PlaybackVariant::qualityFPS: variantKey=@"qualityFPS"; break;
     }
-    id selected=variants[variantKey];
-    std::string play=[selected isKindOfClass:NSDictionary.class]?String(selected[@"play"]):std::string{};
+    NSDictionary *selected=DGWorkPlaybackVariant(value,variantKey);
+    std::string play=String(selected[@"play"]);
     if(play.empty()){
         selected=value;
         play=String(value[@"play"]);
@@ -72,6 +97,7 @@ static inline Work ReadWork(NSDictionary *value) {
     work.cover=String(value[@"cover"]);work.music=String(value[@"music"]);
     auto [play,alternate]=DGReadPlaybackSources(value);
     work.play=std::move(play);work.alternate=std::move(alternate);
+    work.originalQualityRequested=DGPlaybackQualityPreference()==DGPlaybackQuality::original;
     std::vector<std::string> musicSources;
     for(id url in Array(value[@"musicSources"]))musicSources.emplace_back(String(url));
     work.musicSources=douglass::galleryAudioSources(work.music,musicSources);
